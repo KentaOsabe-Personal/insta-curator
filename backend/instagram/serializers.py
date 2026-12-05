@@ -113,6 +113,7 @@ class PostSerializer(serializers.ModelSerializer):
     mediaUrl = serializers.CharField(source="media_url", read_only=True)
     thumbnailUrl = serializers.CharField(source="thumbnail_url", read_only=True)
     postedAt = serializers.DateTimeField(source="posted_at", read_only=True)
+    children = serializers.SerializerMethodField()
 
     class Meta:
         model = Post
@@ -127,6 +128,18 @@ class PostSerializer(serializers.ModelSerializer):
             "mediaUrl",
             "thumbnailUrl",
             "postedAt",
+            "children",
+        ]
+
+    def get_children(self, post: Post) -> list[dict]:
+        return [
+            {
+                "mediaId": child.get("media_id") or "",
+                "mediaType": child.get("media_type") or "",
+                "mediaUrl": child.get("media_url") or "",
+                "thumbnailUrl": child.get("thumbnail_url") or "",
+            }
+            for child in post.children
         ]
 
 

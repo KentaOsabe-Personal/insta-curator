@@ -6,10 +6,21 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
+from urllib.parse import quote
 
 import httpx
 from django.conf import settings
 from django.utils import timezone
+
+
+@dataclass(frozen=True)
+class FetchedChild:
+    """カルーセルの子メディア（1 枚ずつの画像または動画）。"""
+
+    media_id: str
+    media_type: str
+    media_url: str
+    thumbnail_url: str
 
 
 @dataclass(frozen=True)
@@ -21,6 +32,8 @@ class FetchedMedia:
     media_url: str
     thumbnail_url: str
     posted_at: datetime
+    # カルーセルの子メディア。子メディアを取らない取得や、カルーセル以外の投稿では空。
+    children: tuple[FetchedChild, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -60,7 +73,14 @@ class RateLimitedError(InstagramGatewayError):
 class InstagramGateway(Protocol):
     mode: str
 
-    def fetch_profile(self, username: str, media_limit: int) -> FetchedProfile: ...
+    def fetch_profile(
+        self, username: str, media_limit: int, *, include_children: bool
+    ) -> FetchedProfile:
+        """プロフィールと最新の投稿を取得する。
+
+        include_children=True のときは、カルーセルの子メディアも同じ 1 回の呼び出しで取得する。
+        """
+        ...
 
     def fetch_token_status(self) -> TokenStatus | None:
         """トークンの状態を返す。トークンを使わないゲートウェイは None を返す。"""
@@ -92,9 +112,14 @@ class GraphApiGateway:
         self._timeout = timeout_seconds
         self._transport = transport
 
-    def fetch_profile(self, username: str, media_limit: int) -> FetchedProfile:
+    def fetch_profile(
+        self, username: str, media_limit: int, *, include_children: bool
+    ) -> FetchedProfile:
         # username は normalize_username で検証済み（英数字・._ のみ）であることが前提。
         media_fields = "id,caption,permalink,media_type,media_url,thumbnail_url,timestamp"
+        if include_children:
+            # 子メディアの一覧に paging は付かず、全件が 1 回で返る。
+            media_fields += ",children{id,media_type,media_url,thumbnail_url}"
         fields = (
             f"business_discovery.username({username})"
             "{username,name,profile_picture_url,followers_count,media_count,"
@@ -199,6 +224,24 @@ def _parse_media(item: dict) -> FetchedMedia:
         media_url=str(item.get("media_url") or ""),
         thumbnail_url=str(item.get("thumbnail_url") or ""),
         posted_at=_parse_timestamp(item.get("timestamp")),
+        children=_parse_children(item.get("children")),
+    )
+
+
+def _parse_children(value: object) -> tuple[FetchedChild, ...]:
+    # 子メディアの応答が壊れていても、親の投稿は取得できるように空として扱う。
+    if not isinstance(value, dict) or not isinstance(value.get("data"), list):
+        return ()
+    return tuple(
+        FetchedChild(
+            media_id=str(item["id"]),
+            media_type=str(item.get("media_type") or ""),
+            media_url=str(item.get("media_url") or ""),
+            # 画像の子メディアには thumbnail_url のキー自体がない。
+            thumbnail_url=str(item.get("thumbnail_url") or ""),
+        )
+        for item in value["data"]
+        if isinstance(item, dict) and item.get("id")
     )
 
 
@@ -232,7 +275,9 @@ class FakeGateway:
         ("IMAGE", "渋谷・宇田川町のつけ麺。〆の雑炊まで最高でした。"),
     )
 
-    def fetch_profile(self, username: str, media_limit: int) -> FetchedProfile:
+    def fetch_profile(
+        self, username: str, media_limit: int, *, include_children: bool
+    ) -> FetchedProfile:
         if username.startswith("missing"):
             raise AccountNotFoundError(
                 f"@{username} が見つかりません。"
@@ -249,6 +294,12 @@ class FakeGateway:
                 media_url="",
                 thumbnail_url="",
                 posted_at=now - timedelta(hours=offset * 3 + index * 19),
+                children=(
+                    self._carousel_children(f"fake_{username}_{index}")
+                    if include_children
+                    and self._SAMPLES[(offset + index) % len(self._SAMPLES)][0] == "CAROUSEL_ALBUM"
+                    else ()
+                ),
             )
             for index in range(min(media_limit, 4))
         )
@@ -263,6 +314,30 @@ class FakeGateway:
 
     def fetch_token_status(self) -> None:
         return None
+
+    @staticmethod
+    def _carousel_children(media_id: str) -> tuple[FetchedChild, ...]:
+        """番号入りの画像 2 件と、URL が空（プレースホルダー確認用）の 1 件。
+
+        外部の画像サービスに頼らず、オフラインでも表示できるように data: URI の SVG を使う。
+        """
+        return (
+            FetchedChild(f"{media_id}_child_1", "IMAGE", _numbered_svg(1), ""),
+            FetchedChild(f"{media_id}_child_2", "IMAGE", "", ""),
+            FetchedChild(f"{media_id}_child_3", "IMAGE", _numbered_svg(3), ""),
+        )
+
+
+def _numbered_svg(number: int) -> str:
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">'
+        '<rect width="400" height="400" fill="#ffd8a8"/>'
+        '<text x="200" y="200" font-size="160" font-family="sans-serif" font-weight="bold" '
+        f'fill="#d9480f" text-anchor="middle" dominant-baseline="central">{number}</text>'
+        "</svg>"
+    )
+    # 色の # などで URI が途切れないように、パーセントエンコードする。
+    return "data:image/svg+xml," + quote(svg)
 
 
 def build_gateway() -> InstagramGateway:

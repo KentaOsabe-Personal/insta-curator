@@ -53,6 +53,9 @@ class Post(models.Model):
     media_url = models.TextField(blank=True)
     thumbnail_url = models.TextField(blank=True)
     posted_at = models.DateTimeField()
+    # カルーセルの子メディア。各要素は {media_id, media_type, media_url, thumbnail_url}。
+    # 表示にしか使わないため、別テーブルにはしない。
+    children = models.JSONField(default=list, blank=True)
     fetched_at = models.DateTimeField(auto_now=True)
 
     class Meta:
