@@ -19,6 +19,7 @@ from .serializers import (
     TrackedAccountSerializer,
     serialize_account_lookup,
     serialize_fetch_result,
+    serialize_token_status,
 )
 from .services import fetch_account, fetch_active_accounts, lookup_account
 
@@ -50,9 +51,16 @@ def _accounts_queryset() -> QuerySet[TrackedAccount]:
 
 class StatusView(APIView):
     def get(self, request: Request) -> Response:
+        gateway = build_gateway()
+        try:
+            token = gateway.fetch_token_status()
+        except InstagramGatewayError:
+            # トークンの確認は補助的な情報なので、失敗しても状態の取得は止めない。
+            token = None
         return Response(
             {
-                "mode": build_gateway().mode,
+                "mode": gateway.mode,
+                "token": serialize_token_status(token),
                 "minFetchIntervalMinutes": settings.IG_MIN_FETCH_INTERVAL_MINUTES,
                 "mediaLimit": settings.IG_MEDIA_LIMIT,
             }
