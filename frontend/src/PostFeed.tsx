@@ -1,4 +1,5 @@
 import type { Account } from './accountsDto'
+import { countNewPosts, isNewPost } from './newPosts'
 import PostCard from './PostCard'
 import type { Post } from './postsDto'
 
@@ -6,6 +7,7 @@ type Props = {
   posts: Post[]
   accounts: Account[]
   selectedAccountId: number | null
+  newSince: string | null
   loading: boolean
   error: string
   onSelectAccount: (accountId: number | null) => void
@@ -14,6 +16,7 @@ type Props = {
 export default function PostFeed(props: Props) {
   const selected = props.accounts.find((account) => account.id === props.selectedAccountId)
   const heading = selected ? `@${selected.username} の投稿` : '新着の投稿'
+  const newCount = countNewPosts(props.posts, props.newSince)
 
   return (
     <section aria-labelledby="feed-heading" aria-busy={props.loading}>
@@ -21,6 +24,9 @@ export default function PostFeed(props: Props) {
         <h2 id="feed-heading" className="text-lg font-bold">
           {heading}
           <span className="ml-2 text-sm font-normal text-muted">{props.posts.length}件</span>
+          {newCount > 0 && (
+            <span className="ml-2 text-sm font-semibold text-accent">（NEW {newCount}件）</span>
+          )}
         </h2>
         <label className="text-sm">
           <span className="sr-only">表示するアカウント</span>
@@ -61,7 +67,11 @@ export default function PostFeed(props: Props) {
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {props.posts.map((post) => (
             <li key={post.id}>
-              <PostCard post={post} onSelectAccount={() => props.onSelectAccount(post.accountId)} />
+              <PostCard
+                post={post}
+                isNew={isNewPost(post, props.newSince)}
+                onSelectAccount={() => props.onSelectAccount(post.accountId)}
+              />
             </li>
           ))}
         </ul>
