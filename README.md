@@ -118,6 +118,10 @@ docker compose run --rm --no-deps backend sh -c "DJANGO_SETTINGS_MODULE=config.t
 docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 ```
 
+- backend: ruff の検出ルールは `backend/pyproject.toml` で設定しています
+- frontend: `npm run check` で ESLint（typescript-eslint の `strictTypeChecked` / `stylisticTypeChecked`）、Prettier、`tsc` の型チェックを実行します
+- `develop` / `main` への push と PR では、GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを実行します
+
 ## 構成メモ
 
 - `backend/instagram/gateway.py`: Graph API との境界。アクセストークンや httpx の例外を外に出しません。トークン未設定時は `FakeGateway` を使います。

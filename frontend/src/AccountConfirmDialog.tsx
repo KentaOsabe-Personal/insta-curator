@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { SubmitEvent } from 'react'
 import type { AccountLookup, LookupPost } from './accountsDto'
 import Avatar from './Avatar'
 import { formatFollowers } from './formatters'
@@ -34,7 +34,7 @@ export default function AccountConfirmDialog({ lookup, tabName, onRegister, onCl
     }
   }, [])
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (registeredHere) {
       return

@@ -54,26 +54,28 @@ class HttpImageDownloader:
 
     def _fetch(self, url: str) -> DownloadedImage:
         try:
-            with httpx.Client(
-                timeout=self._timeout, transport=self._transport, follow_redirects=True
-            ) as client:
-                with client.stream("GET", url) as response:
-                    if response.status_code != 200:
-                        # 期限切れの URL は 403 になる。取得し直してまで取りに行かない。
-                        raise ImageDownloadError(f"HTTP {response.status_code}")
-                    content_type = _media_type(response.headers.get("Content-Type", ""))
-                    self._check_image_type(content_type)
-                    declared = response.headers.get("Content-Length", "")
-                    if declared.isdigit() and int(declared) > self._max_bytes:
+            with (
+                httpx.Client(
+                    timeout=self._timeout, transport=self._transport, follow_redirects=True
+                ) as client,
+                client.stream("GET", url) as response,
+            ):
+                if response.status_code != 200:
+                    # 期限切れの URL は 403 になる。取得し直してまで取りに行かない。
+                    raise ImageDownloadError(f"HTTP {response.status_code}")
+                content_type = _media_type(response.headers.get("Content-Type", ""))
+                self._check_image_type(content_type)
+                declared = response.headers.get("Content-Length", "")
+                if declared.isdigit() and int(declared) > self._max_bytes:
+                    raise ImageDownloadError("画像が大きすぎます。")
+                # Content-Length がない応答もあるため、読みながら大きさを数える。
+                chunks: list[bytes] = []
+                size = 0
+                for chunk in response.iter_bytes():
+                    size += len(chunk)
+                    if size > self._max_bytes:
                         raise ImageDownloadError("画像が大きすぎます。")
-                    # Content-Length がない応答もあるため、読みながら大きさを数える。
-                    chunks: list[bytes] = []
-                    size = 0
-                    for chunk in response.iter_bytes():
-                        size += len(chunk)
-                        if size > self._max_bytes:
-                            raise ImageDownloadError("画像が大きすぎます。")
-                        chunks.append(chunk)
+                    chunks.append(chunk)
         except httpx.HTTPError:
             raise ImageDownloadError("画像に接続できませんでした。") from None
         return DownloadedImage(content=b"".join(chunks), content_type=content_type)

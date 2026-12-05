@@ -23,6 +23,8 @@ docker compose run --rm --no-deps backend sh -c "DJANGO_SETTINGS_MODULE=config.t
 docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 ```
 
+PR では GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを実行する。
+
 ## Agent skills
 
 ### Issue tracker

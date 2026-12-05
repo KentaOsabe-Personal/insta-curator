@@ -37,9 +37,10 @@ export function postMediaView(post: PostContent): PostMediaView {
     // 親の画像は 1 枚目の子メディアと重なるため使わない。
     return { kind: 'slider', images: childImages }
   }
-  if (childImages.length === 1) {
+  const [onlyChild] = childImages
+  if (onlyChild) {
     // 切り替えられない操作部品は見せず、カルーセルであることは「複数枚」で伝える。
-    return { kind: 'single', image: childImages[0], badge }
+    return { kind: 'single', image: onlyChild, badge }
   }
   // 子メディアがない投稿（カルーセル以外や、子メディアが取れていない投稿）は今までどおり。
   return {

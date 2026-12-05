@@ -6,7 +6,7 @@ from pathlib import Path
 os.environ["IG_USER_ID"] = ""
 os.environ["IG_ACCESS_TOKEN"] = ""
 
-from .settings import *  # noqa: E402,F403
+from .settings import *  # noqa: F403
 
 DATABASES = {
     "default": {
