@@ -4,7 +4,7 @@
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 import httpx
@@ -33,6 +33,14 @@ class FetchedProfile:
     media: tuple[FetchedMedia, ...]
 
 
+@dataclass(frozen=True)
+class TokenStatus:
+    """アクセストークンの状態。expires_at が None のトークンは期限がない（または不明）。"""
+
+    is_valid: bool
+    expires_at: datetime | None
+
+
 class InstagramGatewayError(Exception):
     """利用者へそのまま表示してよい、秘密情報を含まないメッセージを持つ例外。"""
 
@@ -53,6 +61,10 @@ class InstagramGateway(Protocol):
     mode: str
 
     def fetch_profile(self, username: str, media_limit: int) -> FetchedProfile: ...
+
+    def fetch_token_status(self) -> TokenStatus | None:
+        """トークンの状態を返す。トークンを使わないゲートウェイは None を返す。"""
+        ...
 
 
 _RATE_LIMIT_CODES = {4, 17, 32, 613, 80002}
@@ -75,7 +87,8 @@ class GraphApiGateway:
     ) -> None:
         self._ig_user_id = ig_user_id
         self._access_token = access_token
-        self._endpoint = f"{base_url.rstrip('/')}/{api_version}/{ig_user_id}"
+        self._api_base = f"{base_url.rstrip('/')}/{api_version}"
+        self._endpoint = f"{self._api_base}/{ig_user_id}"
         self._timeout = timeout_seconds
         self._transport = transport
 
@@ -87,16 +100,7 @@ class GraphApiGateway:
             "{username,name,profile_picture_url,followers_count,media_count,"
             f"media.limit({media_limit}){{{media_fields}}}}}"
         )
-        try:
-            with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
-                response = client.get(
-                    self._endpoint,
-                    params={"fields": fields, "access_token": self._access_token},
-                )
-        except httpx.HTTPError:
-            # 例外メッセージには access_token を含む URL が入りうるため、外へ出さない。
-            raise InstagramGatewayError("Instagram API に接続できませんでした。") from None
-
+        response = self._get(self._endpoint, {"fields": fields})
         payload = _json_or_empty(response)
         if response.status_code != 200 or "error" in payload:
             raise _translate_error(payload, username)
@@ -105,6 +109,38 @@ class GraphApiGateway:
         if not isinstance(discovery, dict):
             raise InstagramGatewayError("Instagram API の応答を解釈できませんでした。")
         return _parse_profile(discovery, username)
+
+    def fetch_token_status(self) -> TokenStatus:
+        response = self._get(f"{self._api_base}/debug_token", {"input_token": self._access_token})
+        payload = _json_or_empty(response)
+        if response.status_code != 200 or "error" in payload:
+            error = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+            # 期限切れ・失効したトークンでは debug_token 自体がトークンエラーになる。
+            if error.get("code") == _TOKEN_ERROR_CODE:
+                return TokenStatus(is_valid=False, expires_at=None)
+            raise _translate_error(payload, "")
+
+        data = payload.get("data")
+        if not isinstance(data, dict) or not isinstance(data.get("is_valid"), bool):
+            raise InstagramGatewayError("Instagram API の応答を解釈できませんでした。")
+        expires_at = data.get("expires_at")
+        return TokenStatus(
+            is_valid=data["is_valid"],
+            # 0 は期限のないトークンを表す。
+            expires_at=(
+                datetime.fromtimestamp(expires_at, tz=UTC)
+                if isinstance(expires_at, int) and expires_at > 0
+                else None
+            ),
+        )
+
+    def _get(self, url: str, params: dict[str, str]) -> httpx.Response:
+        try:
+            with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
+                return client.get(url, params={**params, "access_token": self._access_token})
+        except httpx.HTTPError:
+            # 例外メッセージには access_token を含む URL が入りうるため、外へ出さない。
+            raise InstagramGatewayError("Instagram API に接続できませんでした。") from None
 
 
 def _json_or_empty(response: httpx.Response) -> dict:
@@ -224,6 +260,9 @@ class FakeGateway:
             media_count=len(media),
             media=media,
         )
+
+    def fetch_token_status(self) -> None:
+        return None
 
 
 def build_gateway() -> InstagramGateway:

@@ -1,8 +1,10 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
+from instagram.gateway import FakeGateway, InstagramGatewayError, TokenStatus
 from instagram.models import Post, Tab, TrackedAccount
 
 
@@ -240,6 +242,47 @@ class PostApiTests(APITestCase):
         response = self.client.get("/api/status")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["mode"], "fake")
+        self.assertIsNone(response.data["token"])
+
+    # テストケース: 実データモードでトークンの状態を取得する
+    # 期待値: 有効かどうかと期限を返し、確認に失敗したときは token=null で 200 を返す
+    def test_status_reports_token_status(self):
+        class StubGateway(FakeGateway):
+            mode = "graph"
+
+            def __init__(self, token):
+                self._token = token
+
+            def fetch_token_status(self):
+                if isinstance(self._token, Exception):
+                    raise self._token
+                return self._token
+
+        expires = datetime(2027, 1, 1, tzinfo=UTC)
+        with patch(
+            "instagram.views.build_gateway",
+            return_value=StubGateway(TokenStatus(is_valid=True, expires_at=expires)),
+        ):
+            response = self.client.get("/api/status")
+        self.assertEqual(response.data["mode"], "graph")
+        self.assertEqual(
+            response.data["token"], {"isValid": True, "expiresAt": "2027-01-01T09:00:00+09:00"}
+        )
+
+        with patch(
+            "instagram.views.build_gateway",
+            return_value=StubGateway(TokenStatus(is_valid=False, expires_at=None)),
+        ):
+            response = self.client.get("/api/status")
+        self.assertEqual(response.data["token"], {"isValid": False, "expiresAt": None})
+
+        with patch(
+            "instagram.views.build_gateway",
+            return_value=StubGateway(InstagramGatewayError("接続できませんでした。")),
+        ):
+            response = self.client.get("/api/status")
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.data["token"])
 
 
 class TabApiTests(APITestCase):

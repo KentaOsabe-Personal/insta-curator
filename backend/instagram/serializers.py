@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from .gateway import TokenStatus
 from .models import Post, Tab, TrackedAccount
 from .services import AccountLookup, FetchResult
 from .usernames import InvalidUsernameError, normalize_username
@@ -159,4 +160,17 @@ def serialize_fetch_result(result: FetchResult) -> dict:
         "status": result.status,
         "newPosts": result.new_posts,
         "error": result.error,
+    }
+
+
+def serialize_token_status(token: TokenStatus | None) -> dict | None:
+    if token is None:
+        return None
+    return {
+        "isValid": token.is_valid,
+        "expiresAt": (
+            serializers.DateTimeField().to_representation(token.expires_at)
+            if token.expires_at
+            else None
+        ),
     }

@@ -15,7 +15,7 @@ import { isAbortError } from './httpClient'
 import PostFeed from './PostFeed'
 import { listPosts } from './postsApi'
 import type { Post } from './postsDto'
-import { getStatus } from './statusApi'
+import { describeTokenWarning, getStatus } from './statusApi'
 import type { AppStatus } from './statusApi'
 import TabBar from './TabBar'
 import { createTab, deleteTab, listTabs, removeAccountFromTab, renameTab } from './tabsApi'
@@ -253,6 +253,7 @@ export default function App() {
   const selectedTab = tabs.find((tab) => tab.id === selectedTabId) ?? null
 
   const fetching = fetchState.phase === 'running'
+  const tokenWarning = describeTokenWarning(status?.token ?? null)
   const fetchMessage = describeFetchState(fetchState)
   const fetchErrors = fetchState.phase === 'done' ? fetchState.summary.errors : []
 
@@ -291,6 +292,12 @@ export default function App() {
             <strong>デモモード:</strong> IG_USER_ID / IG_ACCESS_TOKEN
             が未設定のため、ダミーの投稿を表示しています。
           </p>
+        </div>
+      )}
+
+      {tokenWarning && (
+        <div role="alert" className="border-b border-line bg-danger-soft">
+          <p className="mx-auto max-w-6xl px-4 py-2 text-sm text-danger">{tokenWarning}</p>
         </div>
       )}
 
