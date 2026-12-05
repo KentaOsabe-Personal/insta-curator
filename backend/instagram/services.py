@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -30,14 +30,19 @@ def lookup_account(username: str, tab: Tab, gateway: InstagramGateway) -> Accoun
     """
     account = TrackedAccount.objects.filter(username=username).first()
     if account is None:
-        return AccountLookup(gateway.fetch_profile(username, LOOKUP_MEDIA_LIMIT), "none")
+        return AccountLookup(_lookup_from_api(username, gateway), "none")
 
     registration: Registration = (
         "this_tab" if account.tabs.filter(pk=tab.pk).exists() else "other_tab"
     )
     if account.last_fetched_at is None:
-        return AccountLookup(gateway.fetch_profile(username, LOOKUP_MEDIA_LIMIT), registration)
+        return AccountLookup(_lookup_from_api(username, gateway), registration)
     return AccountLookup(_saved_profile(account), registration)
+
+
+def _lookup_from_api(username: str, gateway: InstagramGateway) -> FetchedProfile:
+    # 確認には 1 枚目で十分なので、API の消費を増やさないよう子メディアは取らない。
+    return gateway.fetch_profile(username, LOOKUP_MEDIA_LIMIT, include_children=False)
 
 
 def _saved_profile(account: TrackedAccount) -> FetchedProfile:
@@ -82,7 +87,7 @@ def fetch_account(
     """1アカウント分の最新投稿を取得し、プロフィールと投稿を保存する。"""
     now = now or timezone.now()
     try:
-        profile = gateway.fetch_profile(account.username, media_limit)
+        profile = gateway.fetch_profile(account.username, media_limit, include_children=True)
     except InstagramGatewayError as error:
         account.last_fetch_error = error.message[:500]
         account.save(update_fields=["last_fetch_error", "updated_at"])
@@ -105,6 +110,8 @@ def fetch_account(
                     "media_url": media.media_url,
                     "thumbnail_url": media.thumbnail_url,
                     "posted_at": media.posted_at,
+                    # 減った場合や空になった場合も、毎回最新の応答で上書きする。
+                    "children": [asdict(child) for child in media.children],
                 },
             )
 

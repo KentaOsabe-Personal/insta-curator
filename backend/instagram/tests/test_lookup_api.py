@@ -15,7 +15,7 @@ class _FailingGateway:
     def __init__(self, error: Exception) -> None:
         self._error = error
 
-    def fetch_profile(self, username: str, media_limit: int):
+    def fetch_profile(self, username: str, media_limit: int, *, include_children: bool):
         raise self._error
 
 
