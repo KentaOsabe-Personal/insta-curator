@@ -3,6 +3,7 @@ from rest_framework import serializers
 
 from .gateway import TokenStatus
 from .models import Post, SavedPost, Tab, TrackedAccount
+from .saved_posts import COVER_IMAGE_NAME, child_image_name
 from .services import AccountLookup, FetchResult
 from .usernames import InvalidUsernameError, normalize_username
 
@@ -176,7 +177,7 @@ class SavedUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(
         choices=SavedPost.Status.choices,
         required=False,
-        error_messages={"invalid_choice": "状態は want か done で指定してください。"},
+        error_messages={"invalid_choice": "status は want か done で指定してください。"},
     )
 
 
@@ -219,7 +220,7 @@ def _saved_post_content(saved: SavedPost) -> dict:
                 "mediaType": child["media_type"],
                 **_image_fields(
                     child["media_type"],
-                    downloaded.get(f"child-{index}"),
+                    downloaded.get(child_image_name(index)),
                     live_child.get("media_url") or "",
                     live_child.get("thumbnail_url") or "",
                 ),
@@ -234,7 +235,7 @@ def _saved_post_content(saved: SavedPost) -> dict:
         "mediaType": saved.media_type,
         **_image_fields(
             saved.media_type,
-            downloaded.get("cover"),
+            downloaded.get(COVER_IMAGE_NAME),
             live.media_url if live else "",
             live.thumbnail_url if live else "",
         ),

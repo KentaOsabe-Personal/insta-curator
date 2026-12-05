@@ -207,7 +207,7 @@ function AccountRow({ account, ...props }: RowProps) {
           <p className="mt-1 text-xs text-muted">
             {account.followersCount !== null &&
               `${formatFollowers(account.followersCount)}フォロワー・`}
-            保存 {account.postCount}件
+            投稿 {account.postCount}件
             {account.lastFetchedAt
               ? `・${formatRelativeTime(account.lastFetchedAt)}に取得`
               : '・未取得'}

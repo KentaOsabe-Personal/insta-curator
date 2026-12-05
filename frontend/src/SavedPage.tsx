@@ -4,7 +4,7 @@ import { isAbortError } from './httpClient'
 import { deleteSaved, listSaved, updateSaved } from './savedApi'
 import SavedCard from './SavedCard'
 import { SAVED_STATUS_LABEL } from './savedDto'
-import type { SavedPost } from './savedDto'
+import type { SavedPatch, SavedPost } from './savedDto'
 import { keepsInSavedList } from './savedPosts'
 import type { SavedStatusFilter } from './savedPosts'
 import type { Tab } from './tabsDto'
@@ -57,10 +57,7 @@ export default function SavedPage({ tabs, sidebarHeader }: Props) {
     return () => controller.abort()
   }, [tabId, status])
 
-  const handleUpdate = async (
-    saved: SavedPost,
-    patch: Partial<Pick<SavedPost, 'memo' | 'status'>>,
-  ) => {
+  const handleUpdate = async (saved: SavedPost, patch: SavedPatch) => {
     const updated = await updateSaved(saved.id, patch)
     setSavedPosts((current) =>
       keepsInSavedList(updated.status, status)

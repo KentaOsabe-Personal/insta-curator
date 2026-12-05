@@ -31,6 +31,9 @@ export type SavedPost = {
   post: PostContent
 }
 
+/** 保存一覧で変えられる項目。 */
+export type SavedPatch = Partial<Pick<SavedPost, 'memo' | 'status'>>
+
 function readStatus(record: Record<string, unknown>): SavedStatus {
   const status = readString(record, 'status')
   if (status !== 'want' && status !== 'done') {

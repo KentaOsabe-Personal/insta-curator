@@ -279,7 +279,7 @@ export default function App() {
       // 取得の進み具合はステータス欄に出るため、確認ダイアログは取得の完了を待たずに閉じる。
       void runFetch('account', { accountId: account.id })
     } else {
-      // 他のタブで取得済みのアカウントは、手動取得せず保存済みの投稿を表示する（API 上限の節約）。
+      // 他のタブで取得済みのアカウントは、手動取得せず取得済みの投稿を表示する（API 上限の節約）。
       setPostsVersion((version) => version + 1)
     }
   }

@@ -3,16 +3,9 @@ import { keepsInSavedList, needsUnsaveConfirm, toSavedMark } from '../src/savedP
 describe('needsUnsaveConfirm', () => {
   // テストケース: 投稿一覧のカードの ★ で、メモのある保存・ない保存を解除する
   // 期待値: メモがあるときだけ確認する
-  it('confirms in the feed only when there is a memo', () => {
-    expect(needsUnsaveConfirm({ hasMemo: true }, 'feed')).toBe(true)
-    expect(needsUnsaveConfirm({ hasMemo: false }, 'feed')).toBe(false)
-  })
-
-  // テストケース: 保存一覧の「解除」で、メモのある保存・ない保存を解除する
-  // 期待値: メモの有無にかかわらず確認する
-  it('always confirms in the saved list', () => {
-    expect(needsUnsaveConfirm({ hasMemo: true }, 'savedList')).toBe(true)
-    expect(needsUnsaveConfirm({ hasMemo: false }, 'savedList')).toBe(true)
+  it('confirms only when there is a memo', () => {
+    expect(needsUnsaveConfirm({ hasMemo: true })).toBe(true)
+    expect(needsUnsaveConfirm({ hasMemo: false })).toBe(false)
   })
 })
 

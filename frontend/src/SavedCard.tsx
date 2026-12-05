@@ -2,20 +2,21 @@ import { useState } from 'react'
 import CardMedia from './CardMedia'
 import { formatRelativeTime } from './formatters'
 import { SAVED_STATUS_LABEL } from './savedDto'
-import type { SavedPost, SavedStatus } from './savedDto'
+import type { SavedPatch, SavedPost, SavedStatus } from './savedDto'
+import UnsaveConfirm from './UnsaveConfirm'
 
-export const MEMO_MAX_LENGTH = 200
+const MEMO_MAX_LENGTH = 200
 
 type Props = {
   saved: SavedPost
   /** 保存したときのタブの名前。タブが消えていれば null。 */
   tabName: string | null
-  onUpdate: (patch: Partial<Pick<SavedPost, 'memo' | 'status'>>) => Promise<void>
+  onUpdate: (patch: SavedPatch) => Promise<void>
   onUnsave: () => Promise<void>
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '保存に失敗しました。'
+  return error instanceof Error ? error.message : '更新に失敗しました。'
 }
 
 const STATUSES: SavedStatus[] = ['want', 'done']
@@ -30,7 +31,7 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
   const [memoDraft, setMemoDraft] = useState(saved.memo)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  // window.confirm はアプリ内ブラウザなどで無効化されていることがあるため、カードの中で確認する。
+  // 保存一覧での解除は整理のための取り消せない操作なので、メモの有無にかかわらずいつも確認する。
   const [confirmingUnsave, setConfirmingUnsave] = useState(false)
   const longCaption = post.caption.length > 120
   const memoChanged = memoDraft !== saved.memo
@@ -144,7 +145,7 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
                     disabled={busy}
                     className="rounded bg-accent px-2 py-1 font-semibold text-white hover:bg-accent-strong disabled:opacity-60"
                   >
-                    メモを保存
+                    メモを更新
                   </button>
                 </span>
               )}
@@ -187,25 +188,12 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
 
           {confirmingUnsave && (
             <div role="alert" className="rounded-md bg-danger-soft p-2 text-xs text-danger">
-              <p>保存を解除しますか？メモと保存した画像も消えます。</p>
-              <div className="mt-2 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => void run(onUnsave)}
-                  disabled={busy}
-                  className="rounded bg-danger px-2 py-1 font-semibold text-white disabled:opacity-60"
-                >
-                  {busy ? '解除中…' : '解除する'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmingUnsave(false)}
-                  disabled={busy}
-                  className="rounded px-2 py-1 text-muted hover:underline"
-                >
-                  取消
-                </button>
-              </div>
+              <UnsaveConfirm
+                message="保存を解除しますか？メモと保存した画像も消えます。"
+                busy={busy}
+                onConfirm={() => void run(onUnsave)}
+                onCancel={() => setConfirmingUnsave(false)}
+              />
             </div>
           )}
 

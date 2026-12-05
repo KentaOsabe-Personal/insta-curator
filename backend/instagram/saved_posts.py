@@ -23,6 +23,14 @@ class SaveError(Exception):
 
 _ALREADY_SAVED = "この投稿は保存済みです。"
 
+# ダウンロードした画像の名前（SavedPost.images の name）。位置を表す。
+COVER_IMAGE_NAME = "cover"
+
+
+def child_image_name(index: int) -> str:
+    """子メディアの画像の名前。index はスナップショットの children の並びの 0 始まりの番号。"""
+    return f"child-{index}"
+
 
 def save_post(post: Post, tab: Tab, downloader: ImageDownloader) -> SavedPost:
     """投稿を保存する。
@@ -83,11 +91,13 @@ def saved_image(saved: SavedPost, name: str) -> tuple[bytes, str] | None:
 
 
 def _download_images(post: Post, downloader: ImageDownloader) -> list[tuple[str, DownloadedImage]]:
-    """カードに表示する画像を順にダウンロードする。名前は SavedPost.images の説明を参照。"""
-    targets = [("cover", _preview_url(post.media_type, post.media_url, post.thumbnail_url))]
+    """カードに表示する画像（1 枚目と子メディア）を順にダウンロードする。"""
+    targets = [
+        (COVER_IMAGE_NAME, _preview_url(post.media_type, post.media_url, post.thumbnail_url))
+    ]
     targets += [
         (
-            f"child-{index}",
+            child_image_name(index),
             _preview_url(
                 child.get("media_type") or "",
                 child.get("media_url") or "",

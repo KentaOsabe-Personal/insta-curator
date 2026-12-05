@@ -1,6 +1,6 @@
 import { requestJson } from './httpClient'
 import { parseSavedList, parseSavedPost } from './savedDto'
-import type { SavedPost } from './savedDto'
+import type { SavedPatch, SavedPost } from './savedDto'
 import type { SavedStatusFilter } from './savedPosts'
 
 export type SavedQuery = {
@@ -28,10 +28,7 @@ export async function savePost(postId: number, tabId: number): Promise<SavedPost
   )
 }
 
-export async function updateSaved(
-  id: number,
-  patch: Partial<Pick<SavedPost, 'memo' | 'status'>>,
-): Promise<SavedPost> {
+export async function updateSaved(id: number, patch: SavedPatch): Promise<SavedPost> {
   return parseSavedPost(await requestJson(`/api/saved/${id}`, { method: 'PATCH', body: patch }))
 }
 

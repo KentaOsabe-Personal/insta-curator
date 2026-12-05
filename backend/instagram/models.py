@@ -94,8 +94,8 @@ class SavedPost(models.Model):
     posted_at = models.DateTimeField()
     # 子メディアの並び。各要素は {media_id, media_type}。
     children = models.JSONField(default=list, blank=True)
-    # ダウンロードできた画像。各要素は {name, content_type}。name は位置を表し、
-    # 1 枚目は "cover"、子メディアは children の並びの 0 始まりの番号で "child-<番号>"。
+    # ダウンロードできた画像。各要素は {name, content_type}。name は位置を表す
+    # （saved_posts.COVER_IMAGE_NAME と child_image_name を参照）。
     images = models.JSONField(default=list, blank=True)
 
     memo = models.CharField(max_length=200, blank=True)

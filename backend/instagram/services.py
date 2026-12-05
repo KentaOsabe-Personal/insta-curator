@@ -24,9 +24,9 @@ class AccountLookup:
 def lookup_account(username: str, tab: Tab, gateway: InstagramGateway) -> AccountLookup:
     """登録前にアカウントを確認する。DB には書き込まない。
 
-    登録済みのアカウントは、API の呼び出し上限を節約するため DB に保存済みの情報を返す。
+    登録済みのアカウントは、API の呼び出し上限を節約するため取得済みの情報を返す。
     ただし一度も取得に成功していないアカウント（確認機能より前に誤って登録された行など）は、
-    保存済みの情報が当てにならないため API で確認する。
+    取得済みの情報が当てにならないため API で確認する。
     """
     account = TrackedAccount.objects.filter(username=username).first()
     if account is None:
@@ -84,7 +84,7 @@ def fetch_account(
     media_limit: int,
     now: datetime | None = None,
 ) -> FetchResult:
-    """1アカウント分の最新投稿を取得し、プロフィールと投稿を保存する。"""
+    """1アカウント分の最新投稿を取得し、プロフィールと投稿を DB に反映する。"""
     now = now or timezone.now()
     try:
         profile = gateway.fetch_profile(account.username, media_limit, include_children=True)

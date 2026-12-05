@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { SavedMark } from './postsDto'
 import { needsUnsaveConfirm } from './savedPosts'
+import UnsaveConfirm from './UnsaveConfirm'
 
 type Props = {
   saved: SavedMark | null
@@ -16,7 +17,6 @@ function errorMessage(error: unknown): string {
 export default function SaveButton({ saved, onSave, onUnsave }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  // window.confirm はアプリ内ブラウザなどで無効化されていることがあるため、カードの中で確認する。
   const [confirming, setConfirming] = useState(false)
 
   const run = async (action: () => Promise<void>) => {
@@ -35,7 +35,7 @@ export default function SaveButton({ saved, onSave, onUnsave }: Props) {
   const toggle = () => {
     if (saved === null) {
       void run(onSave)
-    } else if (needsUnsaveConfirm(saved, 'feed')) {
+    } else if (needsUnsaveConfirm(saved)) {
       setError('')
       setConfirming(true)
     } else {
@@ -62,27 +62,12 @@ export default function SaveButton({ saved, onSave, onUnsave }: Props) {
           className="col-span-full rounded-md bg-danger-soft p-2 text-xs break-words text-danger"
         >
           {confirming && (
-            <>
-              <p>メモを書いた保存です。保存を解除すると、メモも消えます。</p>
-              <div className="mt-2 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => void run(onUnsave)}
-                  disabled={busy}
-                  className="rounded bg-danger px-2 py-1 font-semibold text-white disabled:opacity-60"
-                >
-                  {busy ? '解除中…' : '解除する'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirming(false)}
-                  disabled={busy}
-                  className="rounded px-2 py-1 text-muted hover:underline"
-                >
-                  取消
-                </button>
-              </div>
-            </>
+            <UnsaveConfirm
+              message="メモを書いた保存です。保存を解除すると、メモも消えます。"
+              busy={busy}
+              onConfirm={() => void run(onUnsave)}
+              onCancel={() => setConfirming(false)}
+            />
           )}
           {error && <p className={confirming ? 'mt-1' : ''}>{error}</p>}
         </div>
