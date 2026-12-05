@@ -18,6 +18,8 @@ type Props = {
   onSearch: (query: string) => void
   onSearchHashtag: (hashtag: string) => void
   onLoadMore: () => void
+  onSave: (post: Post) => Promise<void>
+  onUnsave: (post: Post) => Promise<void>
 }
 
 type SearchBoxProps = {
@@ -142,6 +144,8 @@ export default function PostFeed(props: Props) {
                   isNew={isNewPost(post, props.newSince)}
                   onSelectAccount={() => props.onSelectAccount(post.accountId)}
                   onSearchHashtag={props.onSearchHashtag}
+                  onSave={() => props.onSave(post)}
+                  onUnsave={() => props.onUnsave(post)}
                 />
               </li>
             ))}

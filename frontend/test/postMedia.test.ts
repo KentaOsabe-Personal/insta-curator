@@ -1,9 +1,7 @@
 import { postMediaView, sliderIndexAt, sliderPositionLabel } from '../src/postMedia'
-import type { ChildMedia, Post } from '../src/postsDto'
+import type { ChildMedia, PostContent } from '../src/postsDto'
 
-const base: Post = {
-  id: 1,
-  accountId: 1,
+const base: PostContent = {
   username: 'a',
   mediaId: 'm',
   caption: '',

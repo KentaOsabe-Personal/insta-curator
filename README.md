@@ -29,6 +29,12 @@ Instagram で自分が選んだアカウントの投稿だけを集めて、一�
   - キャプションをキーワードで検索できます。キャプション中の `#ハッシュタグ` をクリックすると、そのタグで検索します
   - 60件ずつ表示し、「もっと見る」で続きを読み込みます
   - 前回そのタブを開いたあとに投稿されたものに「NEW」を付けます（既読の記録はブラウザごとで、端末間では共有しません）
+- 気になった投稿の **保存**
+  - 投稿一覧のカードの ☆ で保存し、★ で解除します（メモを書いた保存を解除するときだけ確認します）。同じ投稿は、どのタブで見ても 1 つの保存です
+  - 保存すると、画像（カルーセルは子メディアも全部、動画はサムネイル）をサーバーにダウンロードしておきます。画像 URL の期限（取得からおよそ 4.4 日）が切れても見返せます。保存した時点で期限が切れていた画像は、プレースホルダーになります
+  - タブバーの右端の「★ 保存済み」から **保存一覧** を開きます。保存した順（新しい順）に並び、保存したときのタブと状態（**気になる** / **済み** / すべて。最初は「気になる」）で絞り込めます
+  - 保存一覧では、メモ（200 文字まで）の編集、状態の切り替え、解除（いつも確認します）ができます
+  - アカウントを削除したり、どのタブからも外したりしても、保存は残ります（「取得対象から外れた投稿」と表示します）。登録し直して同じ投稿を取得すると、保存がその投稿に結び付き直ります
 
 ## 起動
 
@@ -95,7 +101,12 @@ IG_ACCESS_TOKEN=EAAG...
 | DELETE | `/api/accounts/{id}`       | 削除（取得済み投稿も削除）                                 |
 | POST   | `/api/accounts/{id}/fetch` | 1アカウントを取得                                          |
 | POST   | `/api/fetch`               | 有効な全アカウントを取得 `{ force, tabId? }`（false は間隔制限あり） |
-| GET    | `/api/posts?tab=&account=&q=&before=&limit=` | 投稿一覧（新しい順、1回最大200件）。`q` はキャプションの部分一致。`{ posts, nextCursor }` を返し、続きは `before=<nextCursor>` で取得（最後のページは `nextCursor: null`） |
+| GET    | `/api/posts?tab=&account=&q=&before=&limit=` | 投稿一覧（新しい順、1回最大200件）。`q` はキャプションの部分一致。`{ posts, nextCursor }` を返し、続きは `before=<nextCursor>` で取得（最後のページは `nextCursor: null`）。各投稿の `saved` は未保存なら `null`、保存済みなら `{ id, hasMemo }` |
+| GET    | `/api/saved?tab=&status=`  | 保存一覧（保存した順、ページ分けなし）。`tab` は保存したときのタブ、`status` は `want`（気になる）/ `done`（済み） |
+| POST   | `/api/saved`               | 保存 `{ postId, tabId }`。画像をダウンロードしてから 201 を返す。投稿・タブが見つからない、保存済みのときは 400 |
+| PATCH  | `/api/saved/{id}`          | 更新 `{ memo?, status? }`（メモは 200 文字まで）                 |
+| DELETE | `/api/saved/{id}`          | 保存の解除（ダウンロードした画像も消す）                   |
+| GET    | `/api/saved/{id}/images/{name}` | 保存したときにダウンロードした画像。ないときは 404     |
 
 ## テスト・チェック
 
@@ -110,7 +121,8 @@ docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 ## 構成メモ
 
 - `backend/instagram/gateway.py`: Graph API との境界。アクセストークンや httpx の例外を外に出しません。トークン未設定時は `FakeGateway` を使います。
-- `backend/instagram/services.py`: 取得のユースケース（`media_id` で upsert、間隔制限によるスキップ）
+- `backend/instagram/services.py`: 取得のユースケース（`media_id` で upsert、間隔制限によるスキップ、保存の結び付け直し）
+- `backend/instagram/saved_posts.py` / `image_downloader.py`: 保存のユースケースと、保存した投稿の画像のダウンロード（Docker では名前付きボリューム `saved_images` に置きます）
 - `frontend/src/*Api.ts` / `*Dto.ts` / `fetchState.ts`: HTTP 通信、レスポンスの実行時検証、取得状態の純粋な状態遷移
 
 ## 開発計画

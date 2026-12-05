@@ -42,6 +42,7 @@ describe('previewImageUrl', () => {
     thumbnailUrl: '',
     postedAt: '2026-11-16T00:00:00Z',
     children: [],
+    saved: null,
   }
 
   // テストケース: 画像・動画・media_url 欠落の投稿を渡す
