@@ -6,7 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .gateway import FetchedMedia, FetchedProfile, InstagramGateway, InstagramGatewayError
-from .models import Post, Tab, TrackedAccount
+from .models import Post, SavedPost, Tab, TrackedAccount
 
 FetchStatus = Literal["ok", "skipped", "error"]
 Registration = Literal["this_tab", "other_tab", "none"]
@@ -114,6 +114,7 @@ def fetch_account(
                     "children": [asdict(child) for child in media.children],
                 },
             )
+        _relink_saved_posts([media.media_id for media in profile.media])
 
         account.display_name = profile.display_name[:200]
         account.profile_picture_url = profile.profile_picture_url
@@ -125,6 +126,15 @@ def fetch_account(
 
     new_posts = sum(1 for media in profile.media if media.media_id not in existing_ids)
     return FetchResult(account.id, account.username, "ok", new_posts=new_posts)
+
+
+def _relink_saved_posts(media_ids: list[str]) -> None:
+    """元の投稿が消えた保存を、同じ media_id で取得し直した投稿に結び付け直す。"""
+    orphans = SavedPost.objects.filter(post__isnull=True, media_id__in=media_ids)
+    for saved in orphans:
+        saved.post = Post.objects.get(media_id=saved.media_id)
+        # 更新日時はメモと状態の更新を表すため、結び付け直しでは変えない。
+        saved.save(update_fields=["post"])
 
 
 def fetch_active_accounts(

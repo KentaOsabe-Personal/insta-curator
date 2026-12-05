@@ -7,6 +7,9 @@ from .views import (
     AccountLookupView,
     FetchAllView,
     PostListView,
+    SavedDetailView,
+    SavedImageView,
+    SavedListCreateView,
     StatusView,
     TabAccountDetailView,
     TabDetailView,
@@ -28,4 +31,7 @@ urlpatterns = [
     path("accounts/<int:pk>/fetch", AccountFetchView.as_view(), name="account-fetch"),
     path("fetch", FetchAllView.as_view(), name="fetch-all"),
     path("posts", PostListView.as_view(), name="post-list"),
+    path("saved", SavedListCreateView.as_view(), name="saved-list"),
+    path("saved/<int:pk>", SavedDetailView.as_view(), name="saved-detail"),
+    path("saved/<int:pk>/images/<str:name>", SavedImageView.as_view(), name="saved-image"),
 ]

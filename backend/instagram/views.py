@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, Q, QuerySet
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.request import Request
@@ -10,15 +11,20 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .gateway import AccountNotFoundError, InstagramGatewayError, build_gateway
-from .models import Post, Tab, TrackedAccount
+from .image_downloader import build_image_downloader
+from .models import Post, SavedPost, Tab, TrackedAccount
+from .saved_posts import SaveError, save_post, saved_image, unsave
 from .serializers import (
     AccountCreateSerializer,
     AccountLookupQuerySerializer,
     PostSerializer,
+    SavedCreateSerializer,
+    SavedUpdateSerializer,
     TabSerializer,
     TrackedAccountSerializer,
     serialize_account_lookup,
     serialize_fetch_result,
+    serialize_saved_post,
     serialize_token_status,
 )
 from .services import fetch_account, fetch_active_accounts, lookup_account
@@ -221,7 +227,7 @@ class FetchAllView(APIView):
 
 class PostListView(APIView):
     def get(self, request: Request) -> Response:
-        posts = Post.objects.select_related("account").filter(account__is_active=True)
+        posts = Post.objects.select_related("account", "saved").filter(account__is_active=True)
 
         try:
             tab_id = _read_id_param(request, "tab")
@@ -261,6 +267,79 @@ class PostListView(APIView):
                 "nextCursor": _encode_cursor(page[-1]) if has_more else None,
             }
         )
+
+
+def _saved_queryset() -> QuerySet[SavedPost]:
+    return SavedPost.objects.select_related("post__account")
+
+
+class SavedListCreateView(APIView):
+    def get(self, request: Request) -> Response:
+        """保存の一覧。保存した順（新しい順）で、ページ分けはしない。"""
+        try:
+            tab_id = _read_id_param(request, "tab")
+        except InvalidQueryParam as error:
+            return _bad_request(str(error))
+        saved_posts = _saved_queryset()
+        if tab_id is not None:
+            saved_posts = saved_posts.filter(tab_id=tab_id)
+        status_param = request.query_params.get("status")
+        if status_param:
+            if status_param not in SavedPost.Status.values:
+                return _bad_request("status は want か done で指定してください。")
+            saved_posts = saved_posts.filter(status=status_param)
+        return Response(
+            [serialize_saved_post(saved) for saved in saved_posts.order_by("-saved_at", "-id")]
+        )
+
+    def post(self, request: Request) -> Response:
+        """投稿を保存する。画像のダウンロードが終わってから応答する。"""
+        input_serializer = SavedCreateSerializer(data=request.data)
+        input_serializer.is_valid(raise_exception=True)
+        try:
+            saved = save_post(
+                input_serializer.validated_data["postId"],
+                input_serializer.validated_data["tabId"],
+                build_image_downloader(),
+            )
+        except SaveError as error:
+            return _bad_request(error.message)
+        return Response(
+            serialize_saved_post(_saved_queryset().get(pk=saved.pk)),
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SavedDetailView(APIView):
+    def patch(self, request: Request, pk: int) -> Response:
+        """メモと状態を更新する。"""
+        saved = get_object_or_404(_saved_queryset(), pk=pk)
+        input_serializer = SavedUpdateSerializer(data=request.data)
+        input_serializer.is_valid(raise_exception=True)
+        for field, value in input_serializer.validated_data.items():
+            setattr(saved, field, value)
+        saved.save()
+        return Response(serialize_saved_post(saved))
+
+    def delete(self, request: Request, pk: int) -> Response:
+        """保存を解除する。"""
+        unsave(get_object_or_404(SavedPost, pk=pk))
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SavedImageView(APIView):
+    def get(self, request: Request, pk: int, name: str) -> HttpResponse:
+        """保存したときにダウンロードした画像を、そのときの Content-Type で返す。"""
+        found = saved_image(get_object_or_404(SavedPost, pk=pk), name)
+        if found is None:
+            raise Http404
+        content, content_type = found
+        response = HttpResponse(content, content_type=content_type)
+        # SVG なども同じオリジンから返すため、画像を直接開いてもスクリプトが動かないようにする。
+        response["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        )
+        return response
 
 
 def _encode_cursor(post: Post) -> str:
