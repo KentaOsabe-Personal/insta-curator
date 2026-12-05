@@ -1,5 +1,5 @@
 import { previewImageUrl } from './postsDto'
-import type { Post } from './postsDto'
+import type { PostContent } from './postsDto'
 
 /**
  * カードに表示する 1 枚分の画像（子メディア、または子メディアがない投稿そのもの）。
@@ -26,7 +26,7 @@ const MEDIA_TYPE_LABEL: Record<string, string> = {
   VIDEO: '動画',
 }
 
-export function postMediaView(post: Post): PostMediaView {
+export function postMediaView(post: PostContent): PostMediaView {
   const badge = MEDIA_TYPE_LABEL[post.mediaType] ?? null
   const childImages = post.children.map((child): CardImage => ({
     key: child.mediaId,

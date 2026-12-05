@@ -1,4 +1,11 @@
-import { asArray, asRecord, readNullableString, readNumber, readString } from './dtoGuards'
+import {
+  asArray,
+  asRecord,
+  readBoolean,
+  readNullableString,
+  readNumber,
+  readString,
+} from './dtoGuards'
 
 /** カルーセルに含まれる、1 枚ずつの画像または動画。URL がないときは空文字。 */
 export type ChildMedia = {
@@ -8,9 +15,8 @@ export type ChildMedia = {
   thumbnailUrl: string
 }
 
-export type Post = {
-  id: number
-  accountId: number
+/** カードに表示する投稿の中身。投稿一覧の投稿と、保存した投稿で共通。 */
+export type PostContent = {
   username: string
   mediaId: string
   caption: string
@@ -21,6 +27,19 @@ export type Post = {
   postedAt: string
   /** カルーセルの子メディア。カルーセル以外や、子メディアが取れていない投稿では空。 */
   children: ChildMedia[]
+}
+
+/** 投稿一覧のカードに付ける保存の印。メモがあれば、★ で解除するときに確認する。 */
+export type SavedMark = {
+  id: number
+  hasMemo: boolean
+}
+
+export type Post = PostContent & {
+  id: number
+  accountId: number
+  /** 未保存なら null。 */
+  saved: SavedMark | null
 }
 
 export type PostsPage = {
@@ -39,11 +58,17 @@ function parseChild(item: unknown): ChildMedia {
   }
 }
 
-function parsePost(item: unknown): Post {
+function parseSavedMark(value: unknown): SavedMark | null {
+  if (value === null) {
+    return null
+  }
+  const mark = asRecord(value, 'saved')
+  return { id: readNumber(mark, 'id'), hasMemo: readBoolean(mark, 'hasMemo') }
+}
+
+export function parsePostContent(item: unknown): PostContent {
   const post = asRecord(item, 'post')
   return {
-    id: readNumber(post, 'id'),
-    accountId: readNumber(post, 'accountId'),
     username: readString(post, 'username'),
     mediaId: readString(post, 'mediaId'),
     caption: readString(post, 'caption'),
@@ -53,6 +78,16 @@ function parsePost(item: unknown): Post {
     thumbnailUrl: readString(post, 'thumbnailUrl'),
     postedAt: readString(post, 'postedAt'),
     children: asArray(post.children, 'children').map(parseChild),
+  }
+}
+
+function parsePost(item: unknown): Post {
+  const post = asRecord(item, 'post')
+  return {
+    ...parsePostContent(post),
+    id: readNumber(post, 'id'),
+    accountId: readNumber(post, 'accountId'),
+    saved: parseSavedMark(post.saved),
   }
 }
 

@@ -3,15 +3,25 @@ import { formatRelativeTime } from './formatters'
 import CardMedia from './CardMedia'
 import { splitHashtags } from './postsDto'
 import type { Post } from './postsDto'
+import SaveButton from './SaveButton'
 
 type Props = {
   post: Post
   isNew: boolean
   onSelectAccount: () => void
   onSearchHashtag: (hashtag: string) => void
+  onSave: () => Promise<void>
+  onUnsave: () => Promise<void>
 }
 
-export default function PostCard({ post, isNew, onSelectAccount, onSearchHashtag }: Props) {
+export default function PostCard({
+  post,
+  isNew,
+  onSelectAccount,
+  onSearchHashtag,
+  onSave,
+  onUnsave,
+}: Props) {
   const [expanded, setExpanded] = useState(false)
   const longCaption = post.caption.length > 120
 
@@ -27,17 +37,18 @@ export default function PostCard({ post, isNew, onSelectAccount, onSearchHashtag
       </div>
 
       <div className="flex flex-1 flex-col gap-2 p-3">
-        <div className="flex items-baseline justify-between gap-2 text-sm">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-2 text-sm">
           <button
             type="button"
             onClick={onSelectAccount}
-            className="truncate font-semibold hover:underline"
+            className="justify-self-start truncate font-semibold hover:underline"
           >
             @{post.username}
           </button>
-          <time dateTime={post.postedAt} className="shrink-0 text-xs text-muted">
+          <time dateTime={post.postedAt} className="text-xs text-muted">
             {formatRelativeTime(post.postedAt)}
           </time>
+          <SaveButton saved={post.saved} onSave={onSave} onUnsave={onUnsave} />
         </div>
 
         {post.caption ? (

@@ -16,6 +16,9 @@ import { markTabSeen } from './newPosts'
 import PostFeed from './PostFeed'
 import { listPosts } from './postsApi'
 import type { Post } from './postsDto'
+import { deleteSaved, savePost } from './savedApi'
+import SavedPage from './SavedPage'
+import { toSavedMark } from './savedPosts'
 import { describeTokenWarning, getStatus } from './statusApi'
 import type { AppStatus } from './statusApi'
 import TabBar from './TabBar'
@@ -49,6 +52,8 @@ export default function App() {
   const [status, setStatus] = useState<AppStatus | null>(null)
   const [tabs, setTabs] = useState<Tab[]>([])
   const [selectedTabId, setSelectedTabId] = useState<number | null>(null)
+  // 保存一覧を開いているか。記憶せず、次に開いたときは前回のタブの投稿一覧を開く。
+  const [savedOpen, setSavedOpen] = useState(false)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [accountsError, setAccountsError] = useState('')
   const [posts, setPosts] = useState<Post[]>([])
@@ -98,6 +103,8 @@ export default function App() {
   }, [])
 
   const selectTab = useCallback((tabId: number) => {
+    // 保存一覧から、開いていたのと同じタブに戻る場合もあるため、選択済みかどうかより先に閉じる。
+    setSavedOpen(false)
     if (selectedTabRef.current === tabId) {
       return
     }
@@ -169,7 +176,8 @@ export default function App() {
   }, [selectedTabId, reloadAccounts])
 
   useEffect(() => {
-    if (selectedTabId === null) {
+    // 保存一覧を開いている間は読み込まず、戻ったときに読み込み直す（保存一覧での解除などを反映する）。
+    if (selectedTabId === null || savedOpen) {
       return
     }
     const controller = new AbortController()
@@ -193,7 +201,7 @@ export default function App() {
         }
       })
     return () => controller.abort()
-  }, [selectedTabId, selectedAccountId, query, postsVersion])
+  }, [selectedTabId, selectedAccountId, query, postsVersion, savedOpen])
 
   const loadMorePosts = async () => {
     if (selectedTabId === null || nextCursor === null || loadingMore) {
@@ -233,6 +241,27 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const setPostSaved = (postId: number, saved: Post['saved']) => {
+    // 一覧全体は読み込み直さず、そのカードの印だけを変える。
+    setPosts((current) => current.map((post) => (post.id === postId ? { ...post, saved } : post)))
+  }
+
+  const handleSave = async (post: Post) => {
+    if (selectedTabId === null) {
+      return
+    }
+    const saved = await savePost(post.id, selectedTabId)
+    setPostSaved(post.id, toSavedMark(saved))
+  }
+
+  const handleUnsave = async (post: Post) => {
+    if (post.saved === null) {
+      return
+    }
+    await deleteSaved(post.saved.id)
+    setPostSaved(post.id, null)
+  }
+
   const handleLookup = async (username: string) => {
     if (selectedTabId === null) {
       throw new Error('タブを選択してください。')
@@ -250,7 +279,7 @@ export default function App() {
       // 取得の進み具合はステータス欄に出るため、確認ダイアログは取得の完了を待たずに閉じる。
       void runFetch('account', { accountId: account.id })
     } else {
-      // 他のタブで取得済みのアカウントは、手動取得せず保存済みの投稿を表示する（API 上限の節約）。
+      // 他のタブで取得済みのアカウントは、手動取得せず取得済みの投稿を表示する（API 上限の節約）。
       setPostsVersion((version) => version + 1)
     }
   }
@@ -309,6 +338,24 @@ export default function App() {
   const tokenWarning = describeTokenWarning(status?.token ?? null)
   const fetchMessage = describeFetchState(fetchState)
   const fetchErrors = fetchState.phase === 'done' ? fetchState.summary.errors : []
+  const fetchStatus = (
+    <>
+      <div role="status" aria-live="polite" className="min-h-5 text-sm text-muted">
+        {fetchMessage}
+      </div>
+      {fetchErrors.length > 0 && (
+        <ul role="alert" className="space-y-1 rounded-lg bg-danger-soft p-3 text-sm text-danger">
+          {fetchErrors.map((item) => (
+            <li key={item.username} className="break-words">
+              {item.error.includes(`@${item.username}`)
+                ? item.error
+                : `@${item.username}: ${item.error}`}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
 
   return (
     <div className="min-h-screen">
@@ -333,7 +380,9 @@ export default function App() {
       <TabBar
         tabs={tabs}
         selectedTabId={selectedTabId}
+        savedOpen={savedOpen}
         onSelect={selectTab}
+        onOpenSaved={() => setSavedOpen(true)}
         onCreate={handleCreateTab}
         onRename={handleRenameTab}
         onDelete={handleDeleteTab}
@@ -355,59 +404,51 @@ export default function App() {
       )}
 
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[320px_1fr]">
-        <div className="space-y-3 md:sticky md:top-4 md:self-start">
-          <div role="status" aria-live="polite" className="min-h-5 text-sm text-muted">
-            {fetchMessage}
-          </div>
-          {fetchErrors.length > 0 && (
-            <ul
-              role="alert"
-              className="space-y-1 rounded-lg bg-danger-soft p-3 text-sm text-danger"
-            >
-              {fetchErrors.map((item) => (
-                <li key={item.username} className="break-words">
-                  {item.error.includes(`@${item.username}`)
-                    ? item.error
-                    : `@${item.username}: ${item.error}`}
-                </li>
-              ))}
-            </ul>
-          )}
-          {selectedTab && (
-            <AccountsPanel
-              tab={selectedTab}
-              tabs={tabs}
-              accounts={accounts}
-              error={accountsError}
-              selectedAccountId={selectedAccountId}
-              fetchingAccountId={fetchState.phase === 'running' ? fetchState.accountId : null}
-              fetching={fetching}
-              onSelect={setSelectedAccountId}
-              onLookup={handleLookup}
-              onCreate={handleCreate}
-              onToggleActive={handleToggleActive}
-              onUpdateMemo={handleUpdateMemo}
-              onRemove={handleRemove}
-              onFetch={(account) => void runFetch('account', { accountId: account.id })}
-            />
-          )}
-        </div>
+        {savedOpen ? (
+          <SavedPage tabs={tabs} sidebarHeader={fetchStatus} />
+        ) : (
+          <>
+            <div className="space-y-3 md:sticky md:top-4 md:self-start">
+              {fetchStatus}
+              {selectedTab && (
+                <AccountsPanel
+                  tab={selectedTab}
+                  tabs={tabs}
+                  accounts={accounts}
+                  error={accountsError}
+                  selectedAccountId={selectedAccountId}
+                  fetchingAccountId={fetchState.phase === 'running' ? fetchState.accountId : null}
+                  fetching={fetching}
+                  onSelect={setSelectedAccountId}
+                  onLookup={handleLookup}
+                  onCreate={handleCreate}
+                  onToggleActive={handleToggleActive}
+                  onUpdateMemo={handleUpdateMemo}
+                  onRemove={handleRemove}
+                  onFetch={(account) => void runFetch('account', { accountId: account.id })}
+                />
+              )}
+            </div>
 
-        <PostFeed
-          posts={posts}
-          accounts={accounts}
-          selectedAccountId={selectedAccountId}
-          newSince={newSince}
-          loading={postsLoading}
-          error={postsError}
-          query={query}
-          hasMore={nextCursor !== null}
-          loadingMore={loadingMore}
-          onSelectAccount={setSelectedAccountId}
-          onSearch={searchPosts}
-          onSearchHashtag={searchHashtag}
-          onLoadMore={() => void loadMorePosts()}
-        />
+            <PostFeed
+              posts={posts}
+              accounts={accounts}
+              selectedAccountId={selectedAccountId}
+              newSince={newSince}
+              loading={postsLoading}
+              error={postsError}
+              query={query}
+              hasMore={nextCursor !== null}
+              loadingMore={loadingMore}
+              onSelectAccount={setSelectedAccountId}
+              onSearch={searchPosts}
+              onSearchHashtag={searchHashtag}
+              onLoadMore={() => void loadMorePosts()}
+              onSave={handleSave}
+              onUnsave={handleUnsave}
+            />
+          </>
+        )}
       </main>
     </div>
   )

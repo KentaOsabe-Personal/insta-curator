@@ -1,7 +1,9 @@
+from django.urls import reverse
 from rest_framework import serializers
 
 from .gateway import TokenStatus
-from .models import Post, Tab, TrackedAccount
+from .models import Post, SavedPost, Tab, TrackedAccount
+from .saved_posts import COVER_IMAGE_NAME, child_image_name
 from .services import AccountLookup, FetchResult
 from .usernames import InvalidUsernameError, normalize_username
 
@@ -114,6 +116,7 @@ class PostSerializer(serializers.ModelSerializer):
     thumbnailUrl = serializers.CharField(source="thumbnail_url", read_only=True)
     postedAt = serializers.DateTimeField(source="posted_at", read_only=True)
     children = serializers.SerializerMethodField()
+    saved = serializers.SerializerMethodField()
 
     class Meta:
         model = Post
@@ -129,6 +132,7 @@ class PostSerializer(serializers.ModelSerializer):
             "thumbnailUrl",
             "postedAt",
             "children",
+            "saved",
         ]
 
     def get_children(self, post: Post) -> list[dict]:
@@ -141,6 +145,116 @@ class PostSerializer(serializers.ModelSerializer):
             }
             for child in post.children
         ]
+
+    def get_saved(self, post: Post) -> dict | None:
+        # select_related("saved") 済みなら、保存がなくてもクエリを増やさない。
+        try:
+            saved = post.saved
+        except SavedPost.DoesNotExist:
+            return None
+        return {"id": saved.id, "hasMemo": saved.memo != ""}
+
+
+class SavedCreateSerializer(serializers.Serializer):
+    postId = serializers.PrimaryKeyRelatedField(
+        queryset=Post.objects.select_related("account"),
+        error_messages={"does_not_exist": "投稿が見つかりません。一覧を読み込み直してください。"},
+    )
+    tabId = serializers.PrimaryKeyRelatedField(
+        queryset=Tab.objects.all(),
+        error_messages={"does_not_exist": "タブが見つかりません。"},
+    )
+
+
+class SavedUpdateSerializer(serializers.Serializer):
+    memo = serializers.CharField(
+        max_length=200,
+        required=False,
+        allow_blank=True,
+        trim_whitespace=False,
+        error_messages={"max_length": "メモは200文字以内で入力してください。"},
+    )
+    status = serializers.ChoiceField(
+        choices=SavedPost.Status.choices,
+        required=False,
+        error_messages={"invalid_choice": "status は want か done で指定してください。"},
+    )
+
+
+def saved_image_url(saved: SavedPost, name: str) -> str:
+    return reverse("saved-image", kwargs={"pk": saved.pk, "name": name})
+
+
+def serialize_saved_post(saved: SavedPost) -> dict:
+    """保存 1 件。post は投稿一覧の投稿と同じ形（id と accountId は持たない）にする。"""
+    to_datetime = serializers.DateTimeField().to_representation
+    return {
+        "id": saved.id,
+        "postId": saved.post_id,
+        "tabId": saved.tab_id,
+        "status": saved.status,
+        "memo": saved.memo,
+        "savedAt": to_datetime(saved.saved_at),
+        "updatedAt": to_datetime(saved.updated_at),
+        "post": _saved_post_content(saved),
+    }
+
+
+def _saved_post_content(saved: SavedPost) -> dict:
+    """保存の表示内容。
+
+    - 文字の情報は、元の投稿が残っていればその値、消えていればスナップショットを使う。
+    - 画像の並び（メディアの種類と子メディア）は、ダウンロードした画像と揃えるためスナップショットを使う。
+    - 画像はダウンロードしたものを優先し、なければ元の投稿の URL、それもなければ空文字にする。
+    """
+    live = saved.post
+    downloaded = {image["name"]: saved_image_url(saved, image["name"]) for image in saved.images}
+    live_children = {child.get("media_id"): child for child in live.children} if live else {}
+
+    children = []
+    for index, child in enumerate(saved.children):
+        live_child = live_children.get(child["media_id"], {})
+        children.append(
+            {
+                "mediaId": child["media_id"],
+                "mediaType": child["media_type"],
+                **_image_fields(
+                    child["media_type"],
+                    downloaded.get(child_image_name(index)),
+                    live_child.get("media_url") or "",
+                    live_child.get("thumbnail_url") or "",
+                ),
+            }
+        )
+
+    return {
+        "username": live.account.username if live else saved.username,
+        "mediaId": saved.media_id,
+        "caption": live.caption if live else saved.caption,
+        "permalink": live.permalink if live else saved.permalink,
+        "mediaType": saved.media_type,
+        **_image_fields(
+            saved.media_type,
+            downloaded.get(COVER_IMAGE_NAME),
+            live.media_url if live else "",
+            live.thumbnail_url if live else "",
+        ),
+        "postedAt": serializers.DateTimeField().to_representation(
+            live.posted_at if live else saved.posted_at
+        ),
+        "children": children,
+    }
+
+
+def _image_fields(
+    media_type: str, downloaded_url: str | None, live_media_url: str, live_thumbnail_url: str
+) -> dict:
+    """画面が読む方の項目に画像の URL を入れる（動画はサムネイル、それ以外はメディア URL）。"""
+    if downloaded_url is None:
+        return {"mediaUrl": live_media_url, "thumbnailUrl": live_thumbnail_url}
+    if media_type == "VIDEO":
+        return {"mediaUrl": "", "thumbnailUrl": downloaded_url}
+    return {"mediaUrl": downloaded_url, "thumbnailUrl": ""}
 
 
 def serialize_account_lookup(lookup: AccountLookup) -> dict:

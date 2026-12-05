@@ -2,13 +2,13 @@ import { useRef, useState } from 'react'
 import type { Ref } from 'react'
 import { postMediaView, sliderIndexAt, sliderPositionLabel } from './postMedia'
 import type { CardImage } from './postMedia'
-import type { Post } from './postsDto'
+import type { PostContent } from './postsDto'
 
 const LABEL_CLASS = 'absolute rounded-full bg-black/60 px-2 py-0.5 text-xs text-white'
 const BADGE_CLASS = `${LABEL_CLASS} top-2 right-2`
 
 /** カードの画像部分。カルーセルの子メディアが 2 件以上あればスライダーにする。 */
-export default function CardMedia({ post }: { post: Post }) {
+export default function CardMedia({ post }: { post: PostContent }) {
   const view = postMediaView(post)
   if (view.kind === 'slider') {
     return <MediaSlider images={view.images} />

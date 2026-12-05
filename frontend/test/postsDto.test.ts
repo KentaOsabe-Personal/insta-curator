@@ -13,6 +13,7 @@ const validPost = {
   thumbnailUrl: '',
   postedAt: '2026-12-05T09:00:00+09:00',
   children: [],
+  saved: null,
 }
 
 const validChild = {
@@ -71,6 +72,32 @@ describe('parsePostsPage', () => {
         parsePostsPage(page({ ...validPost, children: [{ ...validChild, [key]: null }] })),
       ).toThrow(DtoError)
     }
+  })
+})
+
+describe('parsePostsPage saved', () => {
+  const page = (post: object) => ({ posts: [post], nextCursor: null })
+
+  // テストケース: 未保存（null）と保存済み（{ id, hasMemo }）の投稿
+  // 期待値: saved をそのまま取り出せる
+  it('parses saved marks', () => {
+    expect(parsePostsPage(page(validPost)).posts[0].saved).toBeNull()
+    const saved = { id: 7, hasMemo: true }
+    expect(parsePostsPage(page({ ...validPost, saved })).posts[0].saved).toEqual(saved)
+  })
+
+  // テストケース: saved がない、オブジェクトでない、id や hasMemo の型が違うレスポンス
+  // 期待値: DtoError で拒否する
+  it('rejects malformed saved marks', () => {
+    const { saved: _omitted, ...withoutSaved } = validPost
+    expect(() => parsePostsPage(page(withoutSaved))).toThrow(DtoError)
+    expect(() => parsePostsPage(page({ ...validPost, saved: 7 }))).toThrow(DtoError)
+    expect(() =>
+      parsePostsPage(page({ ...validPost, saved: { id: '7', hasMemo: false } })),
+    ).toThrow(DtoError)
+    expect(() => parsePostsPage(page({ ...validPost, saved: { id: 7, hasMemo: 'yes' } }))).toThrow(
+      DtoError,
+    )
   })
 })
 
