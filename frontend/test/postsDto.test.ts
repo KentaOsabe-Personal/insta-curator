@@ -12,6 +12,14 @@ const validPost = {
   mediaUrl: '',
   thumbnailUrl: '',
   postedAt: '2026-12-05T09:00:00+09:00',
+  children: [],
+}
+
+const validChild = {
+  mediaId: 'c1',
+  mediaType: 'IMAGE',
+  mediaUrl: 'https://cdn.example/c1.jpg',
+  thumbnailUrl: '',
 }
 
 describe('parsePostsPage', () => {
@@ -32,6 +40,37 @@ describe('parsePostsPage', () => {
     expect(() => parsePostsPage({ posts: [{ ...validPost, id: '1' }], nextCursor: null })).toThrow(
       DtoError,
     )
+  })
+
+  // テストケース: 画像と動画の子メディアを持つカルーセル
+  // 期待値: 子メディアを順序どおり取り出せる
+  it('parses carousel children', () => {
+    const video = {
+      mediaId: 'c2',
+      mediaType: 'VIDEO',
+      mediaUrl: '',
+      thumbnailUrl: 'https://cdn.example/c2.jpg',
+    }
+    const carousel = { ...validPost, mediaType: 'CAROUSEL_ALBUM', children: [validChild, video] }
+    expect(parsePostsPage({ posts: [carousel], nextCursor: null }).posts[0].children).toEqual([
+      validChild,
+      video,
+    ])
+  })
+
+  // テストケース: children が配列でない、ない、または子メディアのフィールドの型が違うレスポンス
+  // 期待値: DtoError で拒否する
+  it('rejects malformed children', () => {
+    const page = (post: object) => ({ posts: [post], nextCursor: null })
+    const { children: _omitted, ...withoutChildren } = validPost
+    expect(() => parsePostsPage(page({ ...validPost, children: {} }))).toThrow(DtoError)
+    expect(() => parsePostsPage(page(withoutChildren))).toThrow(DtoError)
+    expect(() => parsePostsPage(page({ ...validPost, children: ['c1'] }))).toThrow(DtoError)
+    for (const key of ['mediaId', 'mediaType', 'mediaUrl', 'thumbnailUrl']) {
+      expect(() =>
+        parsePostsPage(page({ ...validPost, children: [{ ...validChild, [key]: null }] })),
+      ).toThrow(DtoError)
+    }
   })
 })
 
