@@ -113,8 +113,6 @@ docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 - `backend/instagram/services.py`: 取得のユースケース（`media_id` で upsert、間隔制限によるスキップ）
 - `frontend/src/*Api.ts` / `*Dto.ts` / `fetchState.ts`: HTTP 通信、レスポンスの実行時検証、取得状態の純粋な状態遷移
 
-## 次にやりたいこと（候補）
+## 開発計画
 
-- キャプションから店名・エリア・ジャンルを LLM で抽出する
-- Google Places で住所や地図を補完する
-- 「行きたい」リスト
+これから取り組む機能の計画は [`docs/plan/`](docs/plan/README.md) にあります。
