@@ -77,3 +77,8 @@ IG_GRAPH_API_BASE_URL = "https://graph.facebook.com"
 IG_MEDIA_LIMIT = _env_int("IG_MEDIA_LIMIT", 12)
 IG_MIN_FETCH_INTERVAL_MINUTES = _env_int("IG_MIN_FETCH_INTERVAL_MINUTES", 30)
 IG_HTTP_TIMEOUT_SECONDS = 15.0
+
+# 保存した投稿の画像の保存先。Docker では名前付きボリュームに置き、コンテナを作り直しても残す。
+SAVED_IMAGES_DIR = Path(os.environ.get("SAVED_IMAGES_DIR", "").strip() or BASE_DIR / "saved-images")
+# これより大きい画像はダウンロードしない（失敗として扱う）。
+SAVED_IMAGE_MAX_BYTES = 10 * 1024 * 1024

@@ -33,6 +33,8 @@ services:
       - "127.0.0.1:8080:8000"
     volumes:
       - ./backend:/app
+      # 保存した投稿の画像。/app（ソースのバインドマウント）の外に置き、作業ツリーに書かない。
+      - saved_images:/data/saved-images
     environment:
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-dev-only-insecure-secret-key}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-true}
@@ -47,6 +49,7 @@ services:
       IG_GRAPH_API_VERSION: ${IG_GRAPH_API_VERSION:-v27.0}
       IG_MEDIA_LIMIT: ${IG_MEDIA_LIMIT:-12}
       IG_MIN_FETCH_INTERVAL_MINUTES: ${IG_MIN_FETCH_INTERVAL_MINUTES:-30}
+      SAVED_IMAGES_DIR: /data/saved-images
     depends_on:
       db:
         condition: service_healthy
@@ -88,3 +91,4 @@ services:
 volumes:
   frontend_node_modules:
   mysql_data:
+  saved_images:

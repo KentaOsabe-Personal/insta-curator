@@ -53,6 +53,9 @@ class Post(models.Model):
     media_url = models.TextField(blank=True)
     thumbnail_url = models.TextField(blank=True)
     posted_at = models.DateTimeField()
+    # カルーセルの子メディア。各要素は {media_id, media_type, media_url, thumbnail_url}。
+    # 表示にしか使わないため、別テーブルにはしない。
+    children = models.JSONField(default=list, blank=True)
     fetched_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -61,3 +64,47 @@ class Post(models.Model):
 
     def __str__(self) -> str:
         return f"{self.account.username}:{self.media_id}"
+
+
+class SavedPost(models.Model):
+    """利用者があとで見返すために残した投稿（保存）。取得の対象から外れても消えない。
+
+    表示に必要な情報は保存したときに写し取り（スナップショット）、元の投稿が消えたら
+    そちらを使う。同じ media_id の投稿を取得し直したら、元の投稿に結び付け直す。
+    """
+
+    class Status(models.TextChoices):
+        WANT = "want", "気になる"
+        DONE = "done", "済み"
+
+    post = models.OneToOneField(
+        Post, null=True, blank=True, on_delete=models.SET_NULL, related_name="saved"
+    )
+    media_id = models.CharField(max_length=64, unique=True)
+    # 保存したときに開いていたタブ。タブでの絞り込みに使う。
+    tab = models.ForeignKey(
+        Tab, null=True, blank=True, on_delete=models.SET_NULL, related_name="saved_posts"
+    )
+
+    # 保存したときのスナップショット
+    username = models.CharField(max_length=30)
+    caption = models.TextField(blank=True)
+    permalink = models.TextField(blank=True)
+    media_type = models.CharField(max_length=32, blank=True)
+    posted_at = models.DateTimeField()
+    # 子メディアの並び。各要素は {media_id, media_type}。
+    children = models.JSONField(default=list, blank=True)
+    # ダウンロードできた画像。各要素は {name, content_type}。name は位置を表す
+    # （saved_posts.COVER_IMAGE_NAME と child_image_name を参照）。
+    images = models.JSONField(default=list, blank=True)
+
+    memo = models.CharField(max_length=200, blank=True)
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.WANT)
+    saved_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-saved_at", "-id"]
+
+    def __str__(self) -> str:
+        return f"saved:{self.username}:{self.media_id}"

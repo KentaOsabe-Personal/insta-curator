@@ -15,6 +15,10 @@ Instagram で自分が選んだアカウントの投稿だけを集めて、一�
 - ジャンル別のタブ（初期状態は「ご飯」）の作成・名前変更・削除
   - アカウントが登録されているタブと、最後の1つのタブは削除できません
 - タブごとの取得対象アカウントの登録・メモ編集・停止／再開・削除
+  - 登録の前に「確認」で Instagram のプロフィール（アイコン、表示名、フォロワー数、投稿数）と最新投稿 3 件を確認し、ダイアログでメモを付けて登録します
+    - 見つからないアカウントや、個人アカウント（Business Discovery では区別できません）、トークン切れなどで確認できないときは登録できません
+    - 登録済みで取得に成功したことのあるアカウントは Instagram API を呼ばず、保存済みの情報で確認します（一度も取得に成功していないアカウントは API で確認します）
+    - 別のタブに登録済みのアカウントは、メモ欄の代わりに「メモはすべてのタブで共有される」案内を表示します
   - 同じアカウントを複数のタブに登録できます（投稿は共有。メモと停止／再開はすべてのタブに反映されます）
   - 「削除」は表示中のタブから外します。どのタブにも属さなくなったアカウントは、取得済みの投稿ごと削除します
   - `@name`、`name`、プロフィール URL のどれで入力しても登録できます
@@ -22,6 +26,15 @@ Instagram で自分が選んだアカウントの投稿だけを集めて、一�
   - **アプリ起動時に自動取得**します。前回取得から `IG_MIN_FETCH_INTERVAL_MINUTES` 分以内のアカウントはスキップします
   - **ヘッダーの更新ボタン**（表示中のタブのみ）か、アカウントごとの「取得」で手動取得します。手動取得は間隔に関係なく実行します
 - 表示中のタブの投稿を新しい順に一覧表示し、アカウントで絞り込めます
+  - キャプションをキーワードで検索できます。キャプション中の `#ハッシュタグ` をクリックすると、そのタグで検索します
+  - 60件ずつ表示し、「もっと見る」で続きを読み込みます
+  - 前回そのタブを開いたあとに投稿されたものに「NEW」を付けます（既読の記録はブラウザごとで、端末間では共有しません）
+- 気になった投稿の **保存**
+  - 投稿一覧のカードの ☆ で保存し、★ で解除します（メモを書いた保存を解除するときだけ確認します）。同じ投稿は、どのタブで見ても 1 つの保存です
+  - 保存すると、画像（カルーセルは子メディアも全部、動画はサムネイル）をサーバーにダウンロードしておきます。画像 URL の期限（取得からおよそ 4.4 日）が切れても見返せます。保存した時点で期限が切れていた画像は、プレースホルダーになります
+  - タブバーの右端の「★ 保存済み」から **保存一覧** を開きます。保存した順（新しい順）に並び、保存したときのタブと状態（**気になる** / **済み** / すべて。最初は「気になる」）で絞り込めます
+  - 保存一覧では、メモ（200 文字まで）の編集、状態の切り替え、解除（いつも確認します）ができます
+  - アカウントを削除したり、どのタブからも外したりしても、保存は残ります（「取得対象から外れた投稿」と表示します）。登録し直して同じ投稿を取得すると、保存がその投稿に結び付き直ります
 
 ## 起動
 
@@ -42,7 +55,7 @@ ngrok の開発用ドメイン経由で、スマホから HTTPS でアクセス�
 
 **認証なしで公開されます。** URL を知っている人は誰でも操作できるため、URL を共有せず、使い終わったら `docker compose stop ngrok` でトンネルを止めてください。`--profile mobile` を付けないときは、ngrok は起動しません。同じドメインは同時に1つのトンネルでしか使えないため、ほかのアプリで同じドメインを使うときは、先にこちらを止めてください。
 
-`IG_USER_ID` と `IG_ACCESS_TOKEN` が空のときは **デモモード**（ダミー投稿）で動きます。`missing` で始まるユーザー名を登録すると、「見つからない」エラーの表示を確認できます。
+`IG_USER_ID` と `IG_ACCESS_TOKEN` が空のときは **デモモード**（ダミー投稿）で動きます。`missing` で始まるユーザー名を確認すると、「見つからない」エラーの表示を確認できます。
 
 ## Instagram API の準備（実データを取る場合）
 
@@ -69,25 +82,31 @@ IG_ACCESS_TOKEN=EAAG...
 
 - API には呼び出し上限があります。起動時の自動取得は間隔制限でスキップされます。
 - 2026年9月以降、ダウンロード設定や著作権チェックの影響で `media_url`（画像）が返らない投稿があります。その場合はプレースホルダーを表示し、「Instagram で見る」リンクから元の投稿を開けます。
-- 長期トークンの有効期限は約60日です。期限が切れると、画面にトークン更新を促すエラーが出ます。
+- 長期トークンの有効期限は約60日です。期限まで7日以内になるか、期限が切れると、画面上部にトークンの更新を促す警告が出ます（起動時に `debug_token` で確認します）。
 
 ## API
 
 | Method | Path                       | 説明                                                       |
 | ------ | -------------------------- | ---------------------------------------------------------- |
-| GET    | `/api/status`              | 動作モード（`graph` / `fake`）と取得設定                   |
+| GET    | `/api/status`              | 動作モード（`graph` / `fake`）、取得設定、`token`（`{ isValid, expiresAt }`。デモモードや確認できないときは `null`） |
 | GET    | `/api/tabs`                | タブ一覧                                                   |
 | POST   | `/api/tabs`                | タブ作成 `{ name }`                                        |
 | PATCH  | `/api/tabs/{id}`           | タブ名変更 `{ name }`                                      |
 | DELETE | `/api/tabs/{id}`           | タブ削除（アカウントがあるタブ・最後のタブは 400）         |
 | DELETE | `/api/tabs/{id}/accounts/{accountId}` | タブから外す（最後のタブなら投稿ごと削除）      |
 | GET    | `/api/accounts?tab=`       | アカウント一覧（tab 指定でそのタブのみ）                   |
+| GET    | `/api/accounts/lookup?username=&tabId=` | 登録前の確認（DB に書き込まない）。プロフィール、最新投稿3件、`registration`（`this_tab` / `other_tab` / `none`）を返す。見つからない・個人アカウントは 404 `kind: not_found`、API エラーは 502 `kind: api_error` |
 | POST   | `/api/accounts`            | タブに登録 `{ username, memo?, tabId }`（既存なら追加）    |
 | PATCH  | `/api/accounts/{id}`       | 更新 `{ memo?, isActive? }`                                |
 | DELETE | `/api/accounts/{id}`       | 削除（取得済み投稿も削除）                                 |
 | POST   | `/api/accounts/{id}/fetch` | 1アカウントを取得                                          |
 | POST   | `/api/fetch`               | 有効な全アカウントを取得 `{ force, tabId? }`（false は間隔制限あり） |
-| GET    | `/api/posts?tab=&account=&limit=` | 投稿一覧（新しい順、最大200件）                     |
+| GET    | `/api/posts?tab=&account=&q=&before=&limit=` | 投稿一覧（新しい順、1回最大200件）。`q` はキャプションの部分一致。`{ posts, nextCursor }` を返し、続きは `before=<nextCursor>` で取得（最後のページは `nextCursor: null`）。各投稿の `saved` は未保存なら `null`、保存済みなら `{ id, hasMemo }` |
+| GET    | `/api/saved?tab=&status=`  | 保存一覧（保存した順、ページ分けなし）。`tab` は保存したときのタブ、`status` は `want`（気になる）/ `done`（済み） |
+| POST   | `/api/saved`               | 保存 `{ postId, tabId }`。画像をダウンロードしてから 201 を返す。投稿・タブが見つからない、保存済みのときは 400 |
+| PATCH  | `/api/saved/{id}`          | 更新 `{ memo?, status? }`（メモは 200 文字まで）                 |
+| DELETE | `/api/saved/{id}`          | 保存の解除（ダウンロードした画像も消す）                   |
+| GET    | `/api/saved/{id}/images/{name}` | 保存したときにダウンロードした画像。ないときは 404     |
 
 ## テスト・チェック
 
@@ -99,14 +118,17 @@ docker compose run --rm --no-deps backend sh -c "DJANGO_SETTINGS_MODULE=config.t
 docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 ```
 
+- backend: ruff の検出ルールは `backend/pyproject.toml` で設定しています
+- frontend: `npm run check` で ESLint（typescript-eslint の `strictTypeChecked` / `stylisticTypeChecked`）、Prettier、`tsc` の型チェックを実行します
+- `develop` / `main` への push と PR では、GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを実行します
+
 ## 構成メモ
 
 - `backend/instagram/gateway.py`: Graph API との境界。アクセストークンや httpx の例外を外に出しません。トークン未設定時は `FakeGateway` を使います。
-- `backend/instagram/services.py`: 取得のユースケース（`media_id` で upsert、間隔制限によるスキップ）
+- `backend/instagram/services.py`: 取得のユースケース（`media_id` で upsert、間隔制限によるスキップ、保存の結び付け直し）
+- `backend/instagram/saved_posts.py` / `image_downloader.py`: 保存のユースケースと、保存した投稿の画像のダウンロード（Docker では名前付きボリューム `saved_images` に置きます）
 - `frontend/src/*Api.ts` / `*Dto.ts` / `fetchState.ts`: HTTP 通信、レスポンスの実行時検証、取得状態の純粋な状態遷移
 
-## 次にやりたいこと（候補）
+## 開発計画
 
-- キャプションから店名・エリア・ジャンルを LLM で抽出する
-- Google Places で住所や地図を補完する
-- 「行きたい」リスト
+これから取り組む機能の計画は [`docs/plan/`](docs/plan/README.md) にあります。

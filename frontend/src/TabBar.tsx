@@ -1,11 +1,14 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { SubmitEvent } from 'react'
 import type { Tab } from './tabsDto'
 
 type Props = {
   tabs: Tab[]
   selectedTabId: number | null
+  /** 保存一覧を開いているか。開いている間は、どのタブも選択中として扱わない。 */
+  savedOpen: boolean
   onSelect: (tabId: number) => void
+  onOpenSaved: () => void
   onCreate: (name: string) => Promise<void>
   onRename: (tab: Tab, name: string) => Promise<void>
   onDelete: (tab: Tab) => Promise<void>
@@ -50,7 +53,7 @@ export default function TabBar(props: Props) {
     }
   }
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const name = draft.trim()
     if (name === '') {
@@ -87,7 +90,7 @@ export default function TabBar(props: Props) {
         <div className="flex flex-wrap items-end gap-x-1 gap-y-2 pt-2">
           <nav aria-label="タブ" className="-mb-px flex flex-wrap gap-1">
             {props.tabs.map((tab) => {
-              const active = tab.id === props.selectedTabId
+              const active = !props.savedOpen && tab.id === props.selectedTabId
               return (
                 <button
                   key={tab.id}
@@ -118,20 +121,41 @@ export default function TabBar(props: Props) {
               ＋ タブを追加
             </button>
           )}
-          {selected && mode === 'idle' && (
-            <div className="mb-1 ml-auto flex gap-3 text-xs">
-              <button
-                type="button"
-                onClick={() => changeMode('renaming')}
-                className="text-muted hover:underline"
-              >
-                タブ名を変更
-              </button>
-              <button type="button" onClick={requestDelete} className="text-danger hover:underline">
-                タブを削除
-              </button>
-            </div>
-          )}
+          <div className="ml-auto flex items-end gap-3">
+            {selected && !props.savedOpen && mode === 'idle' && (
+              <div className="mb-1 flex gap-3 text-xs">
+                <button
+                  type="button"
+                  onClick={() => changeMode('renaming')}
+                  className="text-muted hover:underline"
+                >
+                  タブ名を変更
+                </button>
+                <button
+                  type="button"
+                  onClick={requestDelete}
+                  className="text-danger hover:underline"
+                >
+                  タブを削除
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                changeMode('idle')
+                props.onOpenSaved()
+              }}
+              aria-current={props.savedOpen ? 'page' : undefined}
+              className={`-mb-px rounded-t-lg border border-b-0 px-4 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent ${
+                props.savedOpen
+                  ? 'border-line bg-surface font-semibold text-accent'
+                  : 'border-transparent text-muted hover:text-ink'
+              }`}
+            >
+              <span aria-hidden="true">★ </span>保存済み
+            </button>
+          </div>
         </div>
 
         {(mode === 'creating' || mode === 'renaming') && (

@@ -4,12 +4,23 @@
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
+from urllib.parse import quote
 
 import httpx
 from django.conf import settings
 from django.utils import timezone
+
+
+@dataclass(frozen=True)
+class FetchedChild:
+    """カルーセルの子メディア（1 枚ずつの画像または動画）。"""
+
+    media_id: str
+    media_type: str
+    media_url: str
+    thumbnail_url: str
 
 
 @dataclass(frozen=True)
@@ -21,6 +32,8 @@ class FetchedMedia:
     media_url: str
     thumbnail_url: str
     posted_at: datetime
+    # カルーセルの子メディア。子メディアを取らない取得や、カルーセル以外の投稿では空。
+    children: tuple[FetchedChild, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -31,6 +44,14 @@ class FetchedProfile:
     followers_count: int | None
     media_count: int | None
     media: tuple[FetchedMedia, ...]
+
+
+@dataclass(frozen=True)
+class TokenStatus:
+    """アクセストークンの状態。expires_at が None のトークンは期限がない（または不明）。"""
+
+    is_valid: bool
+    expires_at: datetime | None
 
 
 class InstagramGatewayError(Exception):
@@ -52,7 +73,18 @@ class RateLimitedError(InstagramGatewayError):
 class InstagramGateway(Protocol):
     mode: str
 
-    def fetch_profile(self, username: str, media_limit: int) -> FetchedProfile: ...
+    def fetch_profile(
+        self, username: str, media_limit: int, *, include_children: bool
+    ) -> FetchedProfile:
+        """プロフィールと最新の投稿を取得する。
+
+        include_children=True のときは、カルーセルの子メディアも同じ 1 回の呼び出しで取得する。
+        """
+        ...
+
+    def fetch_token_status(self) -> TokenStatus | None:
+        """トークンの状態を返す。トークンを使わないゲートウェイは None を返す。"""
+        ...
 
 
 _RATE_LIMIT_CODES = {4, 17, 32, 613, 80002}
@@ -75,28 +107,25 @@ class GraphApiGateway:
     ) -> None:
         self._ig_user_id = ig_user_id
         self._access_token = access_token
-        self._endpoint = f"{base_url.rstrip('/')}/{api_version}/{ig_user_id}"
+        self._api_base = f"{base_url.rstrip('/')}/{api_version}"
+        self._endpoint = f"{self._api_base}/{ig_user_id}"
         self._timeout = timeout_seconds
         self._transport = transport
 
-    def fetch_profile(self, username: str, media_limit: int) -> FetchedProfile:
+    def fetch_profile(
+        self, username: str, media_limit: int, *, include_children: bool
+    ) -> FetchedProfile:
         # username は normalize_username で検証済み（英数字・._ のみ）であることが前提。
         media_fields = "id,caption,permalink,media_type,media_url,thumbnail_url,timestamp"
+        if include_children:
+            # 子メディアの一覧に paging は付かず、全件が 1 回で返る。
+            media_fields += ",children{id,media_type,media_url,thumbnail_url}"
         fields = (
             f"business_discovery.username({username})"
             "{username,name,profile_picture_url,followers_count,media_count,"
             f"media.limit({media_limit}){{{media_fields}}}}}"
         )
-        try:
-            with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
-                response = client.get(
-                    self._endpoint,
-                    params={"fields": fields, "access_token": self._access_token},
-                )
-        except httpx.HTTPError:
-            # 例外メッセージには access_token を含む URL が入りうるため、外へ出さない。
-            raise InstagramGatewayError("Instagram API に接続できませんでした。") from None
-
+        response = self._get(self._endpoint, {"fields": fields})
         payload = _json_or_empty(response)
         if response.status_code != 200 or "error" in payload:
             raise _translate_error(payload, username)
@@ -105,6 +134,38 @@ class GraphApiGateway:
         if not isinstance(discovery, dict):
             raise InstagramGatewayError("Instagram API の応答を解釈できませんでした。")
         return _parse_profile(discovery, username)
+
+    def fetch_token_status(self) -> TokenStatus:
+        response = self._get(f"{self._api_base}/debug_token", {"input_token": self._access_token})
+        payload = _json_or_empty(response)
+        if response.status_code != 200 or "error" in payload:
+            error = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+            # 期限切れ・失効したトークンでは debug_token 自体がトークンエラーになる。
+            if error.get("code") == _TOKEN_ERROR_CODE:
+                return TokenStatus(is_valid=False, expires_at=None)
+            raise _translate_error(payload, "")
+
+        data = payload.get("data")
+        if not isinstance(data, dict) or not isinstance(data.get("is_valid"), bool):
+            raise InstagramGatewayError("Instagram API の応答を解釈できませんでした。")
+        expires_at = data.get("expires_at")
+        return TokenStatus(
+            is_valid=data["is_valid"],
+            # 0 は期限のないトークンを表す。
+            expires_at=(
+                datetime.fromtimestamp(expires_at, tz=UTC)
+                if isinstance(expires_at, int) and expires_at > 0
+                else None
+            ),
+        )
+
+    def _get(self, url: str, params: dict[str, str]) -> httpx.Response:
+        try:
+            with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
+                return client.get(url, params={**params, "access_token": self._access_token})
+        except httpx.HTTPError:
+            # 例外メッセージには access_token を含む URL が入りうるため、外へ出さない。
+            raise InstagramGatewayError("Instagram API に接続できませんでした。") from None
 
 
 def _json_or_empty(response: httpx.Response) -> dict:
@@ -163,6 +224,24 @@ def _parse_media(item: dict) -> FetchedMedia:
         media_url=str(item.get("media_url") or ""),
         thumbnail_url=str(item.get("thumbnail_url") or ""),
         posted_at=_parse_timestamp(item.get("timestamp")),
+        children=_parse_children(item.get("children")),
+    )
+
+
+def _parse_children(value: object) -> tuple[FetchedChild, ...]:
+    # 子メディアの応答が壊れていても、親の投稿は取得できるように空として扱う。
+    if not isinstance(value, dict) or not isinstance(value.get("data"), list):
+        return ()
+    return tuple(
+        FetchedChild(
+            media_id=str(item["id"]),
+            media_type=str(item.get("media_type") or ""),
+            media_url=str(item.get("media_url") or ""),
+            # 画像の子メディアには thumbnail_url のキー自体がない。
+            thumbnail_url=str(item.get("thumbnail_url") or ""),
+        )
+        for item in value["data"]
+        if isinstance(item, dict) and item.get("id")
     )
 
 
@@ -196,7 +275,9 @@ class FakeGateway:
         ("IMAGE", "渋谷・宇田川町のつけ麺。〆の雑炊まで最高でした。"),
     )
 
-    def fetch_profile(self, username: str, media_limit: int) -> FetchedProfile:
+    def fetch_profile(
+        self, username: str, media_limit: int, *, include_children: bool
+    ) -> FetchedProfile:
         if username.startswith("missing"):
             raise AccountNotFoundError(
                 f"@{username} が見つかりません。"
@@ -205,15 +286,7 @@ class FakeGateway:
         now = timezone.now().replace(minute=0, second=0, microsecond=0)
         offset = sum(ord(char) for char in username) % len(self._SAMPLES)
         media = tuple(
-            FetchedMedia(
-                media_id=f"fake_{username}_{index}",
-                caption=self._SAMPLES[(offset + index) % len(self._SAMPLES)][1],
-                permalink=f"https://www.instagram.com/{username}/",
-                media_type=self._SAMPLES[(offset + index) % len(self._SAMPLES)][0],
-                media_url="",
-                thumbnail_url="",
-                posted_at=now - timedelta(hours=offset * 3 + index * 19),
-            )
+            self._media(username, index, offset, now, include_children=include_children)
             for index in range(min(media_limit, 4))
         )
         return FetchedProfile(
@@ -224,6 +297,53 @@ class FakeGateway:
             media_count=len(media),
             media=media,
         )
+
+    def fetch_token_status(self) -> None:
+        return None
+
+    def _media(
+        self, username: str, index: int, offset: int, now: datetime, *, include_children: bool
+    ) -> FetchedMedia:
+        media_id = f"fake_{username}_{index}"
+        media_type, caption = self._SAMPLES[(offset + index) % len(self._SAMPLES)]
+        return FetchedMedia(
+            media_id=media_id,
+            caption=caption,
+            permalink=f"https://www.instagram.com/{username}/",
+            media_type=media_type,
+            media_url="",
+            thumbnail_url="",
+            posted_at=now - timedelta(hours=offset * 3 + index * 19),
+            children=(
+                self._carousel_children(media_id)
+                if include_children and media_type == "CAROUSEL_ALBUM"
+                else ()
+            ),
+        )
+
+    @staticmethod
+    def _carousel_children(media_id: str) -> tuple[FetchedChild, ...]:
+        """番号入りの画像 2 件と、URL が空（プレースホルダー確認用）の 1 件。
+
+        外部の画像サービスに頼らず、オフラインでも表示できるように data: URI の SVG を使う。
+        """
+        return (
+            FetchedChild(f"{media_id}_child_1", "IMAGE", _numbered_svg(1), ""),
+            FetchedChild(f"{media_id}_child_2", "IMAGE", "", ""),
+            FetchedChild(f"{media_id}_child_3", "IMAGE", _numbered_svg(3), ""),
+        )
+
+
+def _numbered_svg(number: int) -> str:
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">'
+        '<rect width="400" height="400" fill="#ffd8a8"/>'
+        '<text x="200" y="200" font-size="160" font-family="sans-serif" font-weight="bold" '
+        f'fill="#d9480f" text-anchor="middle" dominant-baseline="central">{number}</text>'
+        "</svg>"
+    )
+    # 色の # などで URI が途切れないように、パーセントエンコードする。
+    return "data:image/svg+xml," + quote(svg)
 
 
 def build_gateway() -> InstagramGateway:

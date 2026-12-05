@@ -1,26 +1,36 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, QuerySet
+from django.db.models import Count, Q, QuerySet
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .gateway import build_gateway
-from .models import Post, Tab, TrackedAccount
+from .gateway import AccountNotFoundError, InstagramGatewayError, build_gateway
+from .image_downloader import build_image_downloader
+from .models import Post, SavedPost, Tab, TrackedAccount
+from .saved_posts import SaveError, save_post, saved_image, unsave
 from .serializers import (
     AccountCreateSerializer,
+    AccountLookupQuerySerializer,
     PostSerializer,
+    SavedCreateSerializer,
+    SavedUpdateSerializer,
     TabSerializer,
     TrackedAccountSerializer,
+    serialize_account_lookup,
     serialize_fetch_result,
+    serialize_saved_post,
+    serialize_token_status,
 )
-from .services import fetch_account, fetch_active_accounts
+from .services import fetch_account, fetch_active_accounts, lookup_account
 
 _MAX_POST_LIMIT = 200
+_MAX_QUERY_LENGTH = 100
 
 
 class InvalidQueryParam(ValueError):
@@ -48,9 +58,16 @@ def _accounts_queryset() -> QuerySet[TrackedAccount]:
 
 class StatusView(APIView):
     def get(self, request: Request) -> Response:
+        gateway = build_gateway()
+        try:
+            token = gateway.fetch_token_status()
+        except InstagramGatewayError:
+            # トークンの確認は補助的な情報なので、失敗しても状態の取得は止めない。
+            token = None
         return Response(
             {
-                "mode": build_gateway().mode,
+                "mode": gateway.mode,
+                "token": serialize_token_status(token),
                 "minFetchIntervalMinutes": settings.IG_MIN_FETCH_INTERVAL_MINUTES,
                 "mediaLimit": settings.IG_MEDIA_LIMIT,
             }
@@ -148,6 +165,28 @@ class AccountListCreateView(generics.ListAPIView):
         )
 
 
+class AccountLookupView(APIView):
+    """登録前にアカウントを確認する。DB には書き込まない。"""
+
+    def get(self, request: Request) -> Response:
+        query = AccountLookupQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        try:
+            lookup = lookup_account(
+                query.validated_data["username"], query.validated_data["tabId"], build_gateway()
+            )
+        except AccountNotFoundError as error:
+            # Business Discovery は「存在しない」と「個人アカウント」を同じエラーで返すため区別しない。
+            return Response(
+                {"detail": error.message, "kind": "not_found"}, status=status.HTTP_404_NOT_FOUND
+            )
+        except InstagramGatewayError as error:
+            return Response(
+                {"detail": error.message, "kind": "api_error"}, status=status.HTTP_502_BAD_GATEWAY
+            )
+        return Response(serialize_account_lookup(lookup))
+
+
 class AccountDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = TrackedAccountSerializer
     http_method_names = ["get", "patch", "delete"]
@@ -188,7 +227,7 @@ class FetchAllView(APIView):
 
 class PostListView(APIView):
     def get(self, request: Request) -> Response:
-        posts = Post.objects.select_related("account").filter(account__is_active=True)
+        posts = Post.objects.select_related("account", "saved").filter(account__is_active=True)
 
         try:
             tab_id = _read_id_param(request, "tab")
@@ -200,9 +239,135 @@ class PostListView(APIView):
         if account_id is not None:
             posts = posts.filter(account_id=account_id)
 
+        query = request.query_params.get("q", "").strip()[:_MAX_QUERY_LENGTH]
+        if query:
+            posts = posts.filter(caption__icontains=query)
+
+        before = request.query_params.get("before")
+        if before:
+            try:
+                posted_at, post_id = _decode_cursor(before)
+            except InvalidQueryParam as error:
+                return _bad_request(str(error))
+            posts = posts.filter(
+                Q(posted_at__lt=posted_at) | Q(posted_at=posted_at, id__lt=post_id)
+            )
+
         limit_param = request.query_params.get("limit", "60")
         limit = int(limit_param) if limit_param.isdigit() else 60
         limit = max(1, min(limit, _MAX_POST_LIMIT))
 
-        serializer = PostSerializer(posts.order_by("-posted_at")[:limit], many=True)
-        return Response({"posts": serializer.data})
+        # 1件多く読み、続きがあるかを判定する。同じ投稿日時の並びは id で固定する。
+        page = list(posts.order_by("-posted_at", "-id")[: limit + 1])
+        has_more = len(page) > limit
+        page = page[:limit]
+        return Response(
+            {
+                "posts": PostSerializer(page, many=True).data,
+                "nextCursor": _encode_cursor(page[-1]) if has_more else None,
+            }
+        )
+
+
+def _saved_queryset() -> QuerySet[SavedPost]:
+    return SavedPost.objects.select_related("post__account")
+
+
+def _get_saved_or_error(pk: str) -> SavedPost | Response:
+    """パスの id の保存。数値でなければ { detail } の 400 を返し、見つからなければ 404 にする。"""
+    if not pk.isdigit():
+        return _bad_request("id は数値で指定してください。")
+    return get_object_or_404(_saved_queryset(), pk=int(pk))
+
+
+class SavedListCreateView(APIView):
+    def get(self, request: Request) -> Response:
+        """保存の一覧。保存した順（新しい順）で、ページ分けはしない。"""
+        try:
+            tab_id = _read_id_param(request, "tab")
+        except InvalidQueryParam as error:
+            return _bad_request(str(error))
+        saved_posts = _saved_queryset()
+        if tab_id is not None:
+            saved_posts = saved_posts.filter(tab_id=tab_id)
+        status_param = request.query_params.get("status")
+        if status_param:
+            if status_param not in SavedPost.Status.values:
+                return _bad_request("status は want か done で指定してください。")
+            saved_posts = saved_posts.filter(status=status_param)
+        return Response(
+            [serialize_saved_post(saved) for saved in saved_posts.order_by("-saved_at", "-id")]
+        )
+
+    def post(self, request: Request) -> Response:
+        """投稿を保存する。画像のダウンロードが終わってから応答する。"""
+        input_serializer = SavedCreateSerializer(data=request.data)
+        input_serializer.is_valid(raise_exception=True)
+        try:
+            saved = save_post(
+                input_serializer.validated_data["postId"],
+                input_serializer.validated_data["tabId"],
+                build_image_downloader(),
+            )
+        except SaveError as error:
+            return _bad_request(error.message)
+        return Response(
+            serialize_saved_post(_saved_queryset().get(pk=saved.pk)),
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class SavedDetailView(APIView):
+    def patch(self, request: Request, pk: str) -> Response:
+        """メモと状態を更新する。"""
+        saved = _get_saved_or_error(pk)
+        if isinstance(saved, Response):
+            return saved
+        input_serializer = SavedUpdateSerializer(data=request.data)
+        input_serializer.is_valid(raise_exception=True)
+        for field, value in input_serializer.validated_data.items():
+            setattr(saved, field, value)
+        saved.save()
+        return Response(serialize_saved_post(saved))
+
+    def delete(self, request: Request, pk: str) -> Response:
+        """保存を解除する。"""
+        saved = _get_saved_or_error(pk)
+        if isinstance(saved, Response):
+            return saved
+        unsave(saved)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class SavedImageView(APIView):
+    def get(self, request: Request, pk: str, name: str) -> HttpResponse:
+        """保存したときにダウンロードした画像を、そのときの Content-Type で返す。"""
+        saved = _get_saved_or_error(pk)
+        if isinstance(saved, Response):
+            return saved
+        found = saved_image(saved, name)
+        if found is None:
+            raise Http404
+        content, content_type = found
+        response = HttpResponse(content, content_type=content_type)
+        # SVG なども同じオリジンから返すため、画像を直接開いてもスクリプトが動かないようにする。
+        response["Content-Security-Policy"] = (
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        )
+        return response
+
+
+def _encode_cursor(post: Post) -> str:
+    """続きの読み込み位置。最後に返した投稿の (投稿日時, id) を表す。"""
+    return f"{post.posted_at.astimezone(UTC).isoformat()}|{post.id}"
+
+
+def _decode_cursor(value: str) -> tuple[datetime, int]:
+    posted_at_text, _, post_id_text = value.partition("|")
+    try:
+        posted_at = datetime.fromisoformat(posted_at_text)
+    except ValueError:
+        posted_at = None
+    if posted_at is None or posted_at.tzinfo is None or not post_id_text.isdigit():
+        raise InvalidQueryParam("before の形式が不正です。一覧を読み込み直してください。")
+    return posted_at, int(post_id_text)
