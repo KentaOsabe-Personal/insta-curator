@@ -32,6 +32,7 @@ urlpatterns = [
     path("fetch", FetchAllView.as_view(), name="fetch-all"),
     path("posts", PostListView.as_view(), name="post-list"),
     path("saved", SavedListCreateView.as_view(), name="saved-list"),
-    path("saved/<int:pk>", SavedDetailView.as_view(), name="saved-detail"),
-    path("saved/<int:pk>/images/<str:name>", SavedImageView.as_view(), name="saved-image"),
+    # id が数値でないときも { detail } の 400 を返すため、文字列で受けて view で検証する。
+    path("saved/<str:pk>", SavedDetailView.as_view(), name="saved-detail"),
+    path("saved/<str:pk>/images/<str:name>", SavedImageView.as_view(), name="saved-image"),
 ]

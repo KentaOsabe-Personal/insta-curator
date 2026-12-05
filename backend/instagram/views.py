@@ -273,6 +273,13 @@ def _saved_queryset() -> QuerySet[SavedPost]:
     return SavedPost.objects.select_related("post__account")
 
 
+def _get_saved_or_error(pk: str) -> SavedPost | Response:
+    """パスの id の保存。数値でなければ { detail } の 400 を返し、見つからなければ 404 にする。"""
+    if not pk.isdigit():
+        return _bad_request("id は数値で指定してください。")
+    return get_object_or_404(_saved_queryset(), pk=int(pk))
+
+
 class SavedListCreateView(APIView):
     def get(self, request: Request) -> Response:
         """保存の一覧。保存した順（新しい順）で、ページ分けはしない。"""
@@ -311,9 +318,11 @@ class SavedListCreateView(APIView):
 
 
 class SavedDetailView(APIView):
-    def patch(self, request: Request, pk: int) -> Response:
+    def patch(self, request: Request, pk: str) -> Response:
         """メモと状態を更新する。"""
-        saved = get_object_or_404(_saved_queryset(), pk=pk)
+        saved = _get_saved_or_error(pk)
+        if isinstance(saved, Response):
+            return saved
         input_serializer = SavedUpdateSerializer(data=request.data)
         input_serializer.is_valid(raise_exception=True)
         for field, value in input_serializer.validated_data.items():
@@ -321,16 +330,22 @@ class SavedDetailView(APIView):
         saved.save()
         return Response(serialize_saved_post(saved))
 
-    def delete(self, request: Request, pk: int) -> Response:
+    def delete(self, request: Request, pk: str) -> Response:
         """保存を解除する。"""
-        unsave(get_object_or_404(SavedPost, pk=pk))
+        saved = _get_saved_or_error(pk)
+        if isinstance(saved, Response):
+            return saved
+        unsave(saved)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class SavedImageView(APIView):
-    def get(self, request: Request, pk: int, name: str) -> HttpResponse:
+    def get(self, request: Request, pk: str, name: str) -> HttpResponse:
         """保存したときにダウンロードした画像を、そのときの Content-Type で返す。"""
-        found = saved_image(get_object_or_404(SavedPost, pk=pk), name)
+        saved = _get_saved_or_error(pk)
+        if isinstance(saved, Response):
+            return saved
+        found = saved_image(saved, name)
         if found is None:
             raise Http404
         content, content_type = found

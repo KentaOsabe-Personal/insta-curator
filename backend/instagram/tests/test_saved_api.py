@@ -207,6 +207,17 @@ class SavedListTests(SavedApiTestCase):
         self.assertEqual(self._ids(tab=self.clothes.id, status="done"), [ids["clothes_done"]])
         self.assertEqual(self._ids(tab=self.clothes.id, status="want"), [])
 
+    # テストケース: id が数値でない保存を更新・解除し、その画像を取る
+    # 期待値: どれも { detail } の 400
+    def test_rejects_non_numeric_ids(self):
+        for response in (
+            self.client.patch("/api/saved/abc", {"memo": "x"}, format="json"),
+            self.client.delete("/api/saved/abc"),
+            self.client.get("/api/saved/abc/images/cover"),
+        ):
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("detail", response.json())
+
     # テストケース: tab が数値でない、status が want / done 以外
     # 期待値: どちらも { detail } の 400
     def test_rejects_invalid_filters(self):
