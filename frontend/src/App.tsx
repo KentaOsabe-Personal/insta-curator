@@ -12,6 +12,7 @@ import AccountsPanel from './AccountsPanel'
 import { describeFetchState, fetchReducer, initialFetchState } from './fetchState'
 import type { FetchTrigger } from './fetchState'
 import { isAbortError } from './httpClient'
+import { markTabSeen } from './newPosts'
 import PostFeed from './PostFeed'
 import { listPosts } from './postsApi'
 import type { Post } from './postsDto'
@@ -55,6 +56,8 @@ export default function App() {
   const [postsError, setPostsError] = useState('')
   const [postsVersion, setPostsVersion] = useState(0)
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null)
+  // 表示中のタブを前回開いた時刻。これより後の投稿を新着として表示する。
+  const [newSince, setNewSince] = useState<string | null>(null)
   const [fetchState, dispatchFetch] = useReducer(fetchReducer, initialFetchState)
   const fetchRunningRef = useRef(false)
   const startedRef = useRef(false)
@@ -94,6 +97,7 @@ export default function App() {
     }
     selectedTabRef.current = tabId
     storeTabId(tabId)
+    setNewSince(markTabSeen(tabId))
     setSelectedTabId(tabId)
     setSelectedAccountId(null)
     setAccounts([])
@@ -337,6 +341,7 @@ export default function App() {
           posts={posts}
           accounts={accounts}
           selectedAccountId={selectedAccountId}
+          newSince={newSince}
           loading={postsLoading}
           error={postsError}
           onSelectAccount={setSelectedAccountId}
