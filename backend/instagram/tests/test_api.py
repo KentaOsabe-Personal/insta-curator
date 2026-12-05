@@ -216,6 +216,81 @@ class PostApiTests(APITestCase):
         invalid = self.client.get("/api/posts?account=abc")
         self.assertEqual(invalid.status_code, 400)
 
+    # テストケース: 同じ投稿日時を含む5件を2件ずつ、nextCursor をたどって取得する
+    # 期待値: 重複・取りこぼしなく新しい順に返り、最後のページの nextCursor は null になる
+    def test_paginates_with_cursor(self):
+        account = TrackedAccount.objects.create(username="pager")
+        base = timezone.now().replace(microsecond=0)
+        for index, hours in enumerate([0, 1, 1, 1, 2]):
+            Post.objects.create(
+                account=account, media_id=f"m{index}", posted_at=base - timedelta(hours=hours)
+            )
+
+        seen: list[str] = []
+        cursor = None
+        pages = 0
+        while True:
+            params = {"limit": 2} if cursor is None else {"limit": 2, "before": cursor}
+            response = self.client.get("/api/posts", params)
+            self.assertEqual(response.status_code, 200)
+            seen += [post["mediaId"] for post in response.data["posts"]]
+            cursor = response.data["nextCursor"]
+            pages += 1
+            if cursor is None:
+                break
+
+        self.assertEqual(pages, 3)
+        self.assertEqual(seen[0], "m0")
+        self.assertEqual(seen[-1], "m4")
+        self.assertEqual(sorted(seen), ["m0", "m1", "m2", "m3", "m4"])
+
+        exact = self.client.get("/api/posts", {"limit": 5})
+        self.assertIsNone(exact.data["nextCursor"])
+
+        invalid = self.client.get("/api/posts", {"before": "broken"})
+        self.assertEqual(invalid.status_code, 400)
+
+    # テストケース: キャプションの一部・ハッシュタグ・大文字小文字違いで検索する
+    # 期待値: キャプションに含む投稿だけが新しい順（同時刻は id の降順）で返り、
+    #         タブ・カーソルと組み合わせられる。空白だけの q は指定なしと同じ
+    def test_searches_caption(self):
+        now = timezone.now()
+        food = Tab.objects.get(name="ご飯")
+        fashion = Tab.objects.create(name="服", position=1)
+        ramen = TrackedAccount.objects.create(username="ramen")
+        ramen.tabs.add(food)
+        vintage = TrackedAccount.objects.create(username="vintage")
+        vintage.tabs.add(fashion)
+        Post.objects.create(
+            account=ramen, media_id="r1", caption="西荻窪の町中華 #町中華", posted_at=now
+        )
+        Post.objects.create(
+            account=ramen,
+            media_id="r2",
+            caption="Ramen と餃子 #町中華",
+            posted_at=now - timedelta(hours=1),
+        )
+        Post.objects.create(account=ramen, media_id="r3", caption="つけ麺", posted_at=now)
+        Post.objects.create(
+            account=vintage, media_id="v1", caption="古着屋の町中華Tシャツ", posted_at=now
+        )
+
+        def media_ids(params: dict) -> list[str]:
+            return [post["mediaId"] for post in self.client.get("/api/posts", params).data["posts"]]
+
+        self.assertEqual(media_ids({"tab": food.id, "q": "#町中華"}), ["r1", "r2"])
+        self.assertEqual(media_ids({"q": "町中華"}), ["v1", "r1", "r2"])
+        self.assertEqual(media_ids({"q": "ramen"}), ["r2"])
+        self.assertEqual(media_ids({"tab": food.id, "q": "  "}), ["r3", "r1", "r2"])
+
+        first = self.client.get("/api/posts", {"tab": food.id, "q": "#町中華", "limit": 1})
+        self.assertEqual(
+            media_ids(
+                {"tab": food.id, "q": "#町中華", "limit": 1, "before": first.data["nextCursor"]}
+            ),
+            ["r2"],
+        )
+
     # テストケース: 2つのタブに属するアカウントと片方だけのアカウントの投稿を、タブ指定で取得する
     # 期待値: そのタブのアカウントの投稿だけが重複なく返る
     def test_lists_posts_by_tab(self):

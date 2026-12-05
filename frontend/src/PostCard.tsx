@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatRelativeTime } from './formatters'
-import { previewImageUrl } from './postsDto'
+import { previewImageUrl, splitHashtags } from './postsDto'
 import type { Post } from './postsDto'
 
 const MEDIA_TYPE_LABEL: Record<string, string> = {
@@ -11,9 +11,10 @@ const MEDIA_TYPE_LABEL: Record<string, string> = {
 type Props = {
   post: Post
   onSelectAccount: () => void
+  onSearchHashtag: (hashtag: string) => void
 }
 
-export default function PostCard({ post, onSelectAccount }: Props) {
+export default function PostCard({ post, onSelectAccount, onSearchHashtag }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
   const imageUrl = previewImageUrl(post)
@@ -62,7 +63,21 @@ export default function PostCard({ post, onSelectAccount }: Props) {
           <p
             className={`text-sm break-words whitespace-pre-wrap ${expanded ? '' : 'line-clamp-4'}`}
           >
-            {post.caption}
+            {splitHashtags(post.caption).map((part, index) =>
+              part.hashtag ? (
+                <button
+                  key={index}
+                  type="button"
+                  onClick={() => onSearchHashtag(part.text)}
+                  title={`${part.text} で検索`}
+                  className="text-accent hover:underline"
+                >
+                  {part.text}
+                </button>
+              ) : (
+                <span key={index}>{part.text}</span>
+              ),
+            )}
           </p>
         ) : (
           <p className="text-sm text-muted">（キャプションなし）</p>

@@ -1,8 +1,8 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, QuerySet
+from django.db.models import Count, Q, QuerySet
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.request import Request
@@ -23,6 +23,7 @@ from .serializers import (
 from .services import fetch_account, fetch_active_accounts, lookup_account
 
 _MAX_POST_LIMIT = 200
+_MAX_QUERY_LENGTH = 100
 
 
 class InvalidQueryParam(ValueError):
@@ -224,9 +225,47 @@ class PostListView(APIView):
         if account_id is not None:
             posts = posts.filter(account_id=account_id)
 
+        query = request.query_params.get("q", "").strip()[:_MAX_QUERY_LENGTH]
+        if query:
+            posts = posts.filter(caption__icontains=query)
+
+        before = request.query_params.get("before")
+        if before:
+            try:
+                posted_at, post_id = _decode_cursor(before)
+            except InvalidQueryParam as error:
+                return _bad_request(str(error))
+            posts = posts.filter(
+                Q(posted_at__lt=posted_at) | Q(posted_at=posted_at, id__lt=post_id)
+            )
+
         limit_param = request.query_params.get("limit", "60")
         limit = int(limit_param) if limit_param.isdigit() else 60
         limit = max(1, min(limit, _MAX_POST_LIMIT))
 
-        serializer = PostSerializer(posts.order_by("-posted_at")[:limit], many=True)
-        return Response({"posts": serializer.data})
+        # 1件多く読み、続きがあるかを判定する。同じ投稿日時の並びは id で固定する。
+        page = list(posts.order_by("-posted_at", "-id")[: limit + 1])
+        has_more = len(page) > limit
+        page = page[:limit]
+        return Response(
+            {
+                "posts": PostSerializer(page, many=True).data,
+                "nextCursor": _encode_cursor(page[-1]) if has_more else None,
+            }
+        )
+
+
+def _encode_cursor(post: Post) -> str:
+    """続きの読み込み位置。最後に返した投稿の (投稿日時, id) を表す。"""
+    return f"{post.posted_at.astimezone(UTC).isoformat()}|{post.id}"
+
+
+def _decode_cursor(value: str) -> tuple[datetime, int]:
+    posted_at_text, _, post_id_text = value.partition("|")
+    try:
+        posted_at = datetime.fromisoformat(posted_at_text)
+    except ValueError:
+        posted_at = None
+    if posted_at is None or posted_at.tzinfo is None or not post_id_text.isdigit():
+        raise InvalidQueryParam("before の形式が不正です。一覧を読み込み直してください。")
+    return posted_at, int(post_id_text)
