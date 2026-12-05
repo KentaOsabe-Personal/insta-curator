@@ -55,6 +55,12 @@ export default function App() {
   const [postsLoading, setPostsLoading] = useState(true)
   const [postsError, setPostsError] = useState('')
   const [postsVersion, setPostsVersion] = useState(0)
+  // キャプションの検索語と、続きを読み込むためのカーソル
+  const [query, setQuery] = useState('')
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  // 一覧の条件（タブ・アカウント・検索語）が変わるたびに増やし、古い「もっと見る」の結果を捨てる。
+  const feedGenerationRef = useRef(0)
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null)
   // 表示中のタブを前回開いた時刻。これより後の投稿を新着として表示する。
   const [newSince, setNewSince] = useState<string | null>(null)
@@ -102,6 +108,8 @@ export default function App() {
     setSelectedAccountId(null)
     setAccounts([])
     setPosts([])
+    setQuery('')
+    setNextCursor(null)
   }, [])
 
   const runFetch = useCallback(
@@ -165,10 +173,13 @@ export default function App() {
       return
     }
     const controller = new AbortController()
+    feedGenerationRef.current += 1
     setPostsLoading(true)
-    listPosts(selectedTabId, selectedAccountId, controller.signal)
-      .then((loaded) => {
-        setPosts(loaded)
+    setLoadingMore(false)
+    listPosts({ tabId: selectedTabId, accountId: selectedAccountId, query }, controller.signal)
+      .then((page) => {
+        setPosts(page.posts)
+        setNextCursor(page.nextCursor)
         setPostsError('')
       })
       .catch((error: unknown) => {
@@ -182,7 +193,45 @@ export default function App() {
         }
       })
     return () => controller.abort()
-  }, [selectedTabId, selectedAccountId, postsVersion])
+  }, [selectedTabId, selectedAccountId, query, postsVersion])
+
+  const loadMorePosts = async () => {
+    if (selectedTabId === null || nextCursor === null || loadingMore) {
+      return
+    }
+    const generation = feedGenerationRef.current
+    setLoadingMore(true)
+    try {
+      const page = await listPosts({
+        tabId: selectedTabId,
+        accountId: selectedAccountId,
+        query,
+        before: nextCursor,
+      })
+      if (feedGenerationRef.current === generation) {
+        setPosts((current) => [...current, ...page.posts])
+        setNextCursor(page.nextCursor)
+        setPostsError('')
+      }
+    } catch (error) {
+      if (feedGenerationRef.current === generation) {
+        setPostsError(errorMessage(error))
+      }
+    } finally {
+      if (feedGenerationRef.current === generation) {
+        setLoadingMore(false)
+      }
+    }
+  }
+
+  const searchPosts = (value: string) => {
+    setQuery(value.trim())
+  }
+
+  const searchHashtag = (hashtag: string) => {
+    searchPosts(hashtag)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 
   const handleLookup = async (username: string) => {
     if (selectedTabId === null) {
@@ -351,7 +400,13 @@ export default function App() {
           newSince={newSince}
           loading={postsLoading}
           error={postsError}
+          query={query}
+          hasMore={nextCursor !== null}
+          loadingMore={loadingMore}
           onSelectAccount={setSelectedAccountId}
+          onSearch={searchPosts}
+          onSearchHashtag={searchHashtag}
+          onLoadMore={() => void loadMorePosts()}
         />
       </main>
     </div>
