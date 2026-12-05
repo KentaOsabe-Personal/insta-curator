@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Account } from './accountsDto'
+import { countNewPosts, isNewPost } from './newPosts'
 import PostCard from './PostCard'
 import type { Post } from './postsDto'
 
@@ -7,6 +8,7 @@ type Props = {
   posts: Post[]
   accounts: Account[]
   selectedAccountId: number | null
+  newSince: string | null
   loading: boolean
   error: string
   query: string
@@ -60,6 +62,7 @@ function SearchBox({ query, onSearch }: SearchBoxProps) {
 export default function PostFeed(props: Props) {
   const selected = props.accounts.find((account) => account.id === props.selectedAccountId)
   const heading = selected ? `@${selected.username} の投稿` : '新着の投稿'
+  const newCount = countNewPosts(props.posts, props.newSince)
 
   return (
     <section aria-labelledby="feed-heading" aria-busy={props.loading}>
@@ -70,6 +73,9 @@ export default function PostFeed(props: Props) {
             {props.posts.length}
             {props.hasMore ? '件以上' : '件'}
           </span>
+          {newCount > 0 && (
+            <span className="ml-2 text-sm font-semibold text-accent">（NEW {newCount}件）</span>
+          )}
         </h2>
         <label className="text-sm">
           <span className="sr-only">表示するアカウント</span>
@@ -133,6 +139,7 @@ export default function PostFeed(props: Props) {
               <li key={post.id}>
                 <PostCard
                   post={post}
+                  isNew={isNewPost(post, props.newSince)}
                   onSelectAccount={() => props.onSelectAccount(post.accountId)}
                   onSearchHashtag={props.onSearchHashtag}
                 />

@@ -10,11 +10,12 @@ const MEDIA_TYPE_LABEL: Record<string, string> = {
 
 type Props = {
   post: Post
+  isNew: boolean
   onSelectAccount: () => void
   onSearchHashtag: (hashtag: string) => void
 }
 
-export default function PostCard({ post, onSelectAccount, onSearchHashtag }: Props) {
+export default function PostCard({ post, isNew, onSelectAccount, onSearchHashtag }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [imageFailed, setImageFailed] = useState(false)
   const imageUrl = previewImageUrl(post)
@@ -37,6 +38,11 @@ export default function PostCard({ post, onSelectAccount, onSearchHashtag }: Pro
           <div className="grid size-full place-items-center text-4xl" aria-hidden="true">
             🍽️
           </div>
+        )}
+        {isNew && (
+          <span className="absolute top-2 left-2 rounded-full bg-accent px-2 py-0.5 text-xs font-bold text-white">
+            NEW
+          </span>
         )}
         {typeLabel && (
           <span className="absolute top-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white">
