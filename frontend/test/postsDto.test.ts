@@ -53,7 +53,7 @@ describe('parsePostsPage', () => {
       thumbnailUrl: 'https://cdn.example/c2.jpg',
     }
     const carousel = { ...validPost, mediaType: 'CAROUSEL_ALBUM', children: [validChild, video] }
-    expect(parsePostsPage({ posts: [carousel], nextCursor: null }).posts[0].children).toEqual([
+    expect(parsePostsPage({ posts: [carousel], nextCursor: null }).posts[0]?.children).toEqual([
       validChild,
       video,
     ])
@@ -81,9 +81,9 @@ describe('parsePostsPage saved', () => {
   // テストケース: 未保存（null）と保存済み（{ id, hasMemo }）の投稿
   // 期待値: saved をそのまま取り出せる
   it('parses saved marks', () => {
-    expect(parsePostsPage(page(validPost)).posts[0].saved).toBeNull()
+    expect(parsePostsPage(page(validPost)).posts[0]?.saved).toBeNull()
     const saved = { id: 7, hasMemo: true }
-    expect(parsePostsPage(page({ ...validPost, saved })).posts[0].saved).toEqual(saved)
+    expect(parsePostsPage(page({ ...validPost, saved })).posts[0]?.saved).toEqual(saved)
   })
 
   // テストケース: saved がない、オブジェクトでない、id や hasMemo の型が違うレスポンス

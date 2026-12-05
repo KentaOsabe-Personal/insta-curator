@@ -1,7 +1,9 @@
 import { countNewPosts, isNewPost, markTabSeen } from '../src/newPosts'
 
 describe('markTabSeen', () => {
-  beforeEach(() => window.localStorage.clear())
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
 
   // テストケース: 初めて開くタブ、2回目に開くタブ、別のタブ
   // 期待値: 前回開いた時刻（初回は null）を返し、今回の時刻をタブごとに保存する

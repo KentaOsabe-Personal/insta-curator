@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { SubmitEvent } from 'react'
 import AccountConfirmDialog from './AccountConfirmDialog'
 import type { Account, AccountLookup } from './accountsDto'
 import Avatar from './Avatar'
@@ -33,7 +33,7 @@ export default function AccountsPanel(props: Props) {
   const [formError, setFormError] = useState('')
   const [lookup, setLookup] = useState<AccountLookup | null>(null)
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (username.trim() === '') {
       setFormError('ユーザー名を入力してください。')
