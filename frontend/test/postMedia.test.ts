@@ -1,4 +1,4 @@
-import { postMediaView, slideIndexAt, slidePositionLabel } from '../src/postMedia'
+import { postMediaView, sliderIndexAt, sliderPositionLabel } from '../src/postMedia'
 import type { ChildMedia, Post } from '../src/postsDto'
 
 const base: Post = {
@@ -31,12 +31,12 @@ describe('postMediaView', () => {
   it('shows the post itself when there are no children', () => {
     expect(postMediaView(base)).toEqual({
       kind: 'single',
-      slide: { key: 'm', imageUrl: 'https://cdn.example/cover.jpg', videoLabel: false },
+      image: { key: 'm', imageUrl: 'https://cdn.example/cover.jpg', showVideoLabel: false },
       badge: '複数枚',
     })
     expect(postMediaView({ ...base, mediaType: 'IMAGE' })).toEqual({
       kind: 'single',
-      slide: { key: 'm', imageUrl: 'https://cdn.example/cover.jpg', videoLabel: false },
+      image: { key: 'm', imageUrl: 'https://cdn.example/cover.jpg', showVideoLabel: false },
       badge: null,
     })
     expect(
@@ -48,7 +48,7 @@ describe('postMediaView', () => {
       }),
     ).toEqual({
       kind: 'single',
-      slide: { key: 'm', imageUrl: 'https://cdn.example/v.jpg', videoLabel: false },
+      image: { key: 'm', imageUrl: 'https://cdn.example/v.jpg', showVideoLabel: false },
       badge: '動画',
     })
   })
@@ -58,7 +58,7 @@ describe('postMediaView', () => {
   it('shows a single child as a plain image', () => {
     expect(postMediaView({ ...base, children: [child('c1')] })).toEqual({
       kind: 'single',
-      slide: { key: 'c1', imageUrl: 'https://cdn.example/c1.jpg', videoLabel: false },
+      image: { key: 'c1', imageUrl: 'https://cdn.example/c1.jpg', showVideoLabel: false },
       badge: '複数枚',
     })
   })
@@ -66,7 +66,7 @@ describe('postMediaView', () => {
   // テストケース: 画像・動画・URL が空の子メディアを持つカルーセル
   // 期待値: 親の画像を使わず子メディアだけでスライダーを作り、動画はサムネイルと「動画」ラベル、
   //         URL が空の子メディアは空文字（プレースホルダー）になる
-  it('builds slides from children only', () => {
+  it('builds images from children only', () => {
     const view = postMediaView({
       ...base,
       children: [
@@ -81,10 +81,10 @@ describe('postMediaView', () => {
     })
     expect(view).toEqual({
       kind: 'slider',
-      slides: [
-        { key: 'c1', imageUrl: 'https://cdn.example/c1.jpg', videoLabel: false },
-        { key: 'c2', imageUrl: 'https://cdn.example/c2_thumb.jpg', videoLabel: true },
-        { key: 'c3', imageUrl: '', videoLabel: false },
+      images: [
+        { key: 'c1', imageUrl: 'https://cdn.example/c1.jpg', showVideoLabel: false },
+        { key: 'c2', imageUrl: 'https://cdn.example/c2_thumb.jpg', showVideoLabel: true },
+        { key: 'c3', imageUrl: '', showVideoLabel: false },
       ],
     })
   })
@@ -95,31 +95,31 @@ describe('postMediaView', () => {
     const video = child('c1', { mediaType: 'VIDEO', thumbnailUrl: 'https://cdn.example/t.jpg' })
     expect(postMediaView({ ...base, children: [video] })).toEqual({
       kind: 'single',
-      slide: { key: 'c1', imageUrl: 'https://cdn.example/t.jpg', videoLabel: true },
+      image: { key: 'c1', imageUrl: 'https://cdn.example/t.jpg', showVideoLabel: true },
       badge: '複数枚',
     })
   })
 })
 
-describe('slidePositionLabel', () => {
+describe('sliderPositionLabel', () => {
   // テストケース: 5 件中の先頭と 2 枚目
   // 期待値: 「現在位置 / 件数」を 1 始まりで返す
   it('formats the current position', () => {
-    expect(slidePositionLabel(0, 5)).toBe('1 / 5')
-    expect(slidePositionLabel(1, 5)).toBe('2 / 5')
+    expect(sliderPositionLabel(0, 5)).toBe('1 / 5')
+    expect(sliderPositionLabel(1, 5)).toBe('2 / 5')
   })
 })
 
-describe('slideIndexAt', () => {
+describe('sliderIndexAt', () => {
   // テストケース: 幅 300 のスライダーを、途中・端・端を越えた位置までスクロールする
   // 期待値: 最も近い子メディアの位置を返し、0 から件数 - 1 の範囲に収める
-  it('rounds the scroll position to the nearest slide', () => {
-    expect(slideIndexAt(0, 300, 3)).toBe(0)
-    expect(slideIndexAt(140, 300, 3)).toBe(0)
-    expect(slideIndexAt(160, 300, 3)).toBe(1)
-    expect(slideIndexAt(600, 300, 3)).toBe(2)
-    expect(slideIndexAt(900, 300, 3)).toBe(2)
-    expect(slideIndexAt(-20, 300, 3)).toBe(0)
-    expect(slideIndexAt(100, 0, 3)).toBe(0)
+  it('rounds the scroll position to the nearest image', () => {
+    expect(sliderIndexAt(0, 300, 3)).toBe(0)
+    expect(sliderIndexAt(140, 300, 3)).toBe(0)
+    expect(sliderIndexAt(160, 300, 3)).toBe(1)
+    expect(sliderIndexAt(600, 300, 3)).toBe(2)
+    expect(sliderIndexAt(900, 300, 3)).toBe(2)
+    expect(sliderIndexAt(-20, 300, 3)).toBe(0)
+    expect(sliderIndexAt(100, 0, 3)).toBe(0)
   })
 })

@@ -1,36 +1,46 @@
 import { useRef, useState } from 'react'
-import { postMediaView, slideIndexAt, slidePositionLabel } from './postMedia'
-import type { Slide } from './postMedia'
+import type { Ref } from 'react'
+import { postMediaView, sliderIndexAt, sliderPositionLabel } from './postMedia'
+import type { CardImage } from './postMedia'
 import type { Post } from './postsDto'
 
-const BADGE_CLASS = 'absolute top-2 right-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white'
+const LABEL_CLASS = 'absolute rounded-full bg-black/60 px-2 py-0.5 text-xs text-white'
+const BADGE_CLASS = `${LABEL_CLASS} top-2 right-2`
 
 /** カードの画像部分。カルーセルの子メディアが 2 件以上あればスライダーにする。 */
 export default function CardMedia({ post }: { post: Post }) {
   const view = postMediaView(post)
   if (view.kind === 'slider') {
-    return <MediaSlider slides={view.slides} />
+    return <MediaSlider images={view.images} />
   }
   return (
     <>
-      <SlideImage slide={view.slide} />
+      <CardImageView image={view.image} />
       {view.badge && <span className={BADGE_CLASS}>{view.badge}</span>}
     </>
   )
 }
 
-function MediaSlider({ slides }: { slides: Slide[] }) {
+function MediaSlider({ images }: { images: CardImage[] }) {
   const trackRef = useRef<HTMLDivElement>(null)
+  const prevRef = useRef<HTMLButtonElement>(null)
+  const nextRef = useRef<HTMLButtonElement>(null)
   const [index, setIndex] = useState(0)
-  const last = slides.length - 1
+  const last = images.length - 1
 
-  function scrollToSlide(next: number) {
+  function scrollToIndex(next: number) {
     const track = trackRef.current
     if (!track) {
       return
     }
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     track.scrollTo({ left: next * track.clientWidth, behavior: reduceMotion ? 'auto' : 'smooth' })
+    // 端に着くと押したボタンが無効になりフォーカスが外れるため、反対側のボタンへ移す。
+    if (next === 0) {
+      nextRef.current?.focus()
+    } else if (next === last) {
+      prevRef.current?.focus()
+    }
   }
 
   return (
@@ -39,40 +49,44 @@ function MediaSlider({ slides }: { slides: Slide[] }) {
         ref={trackRef}
         onScroll={(event) => {
           const track = event.currentTarget
-          setIndex(slideIndexAt(track.scrollLeft, track.clientWidth, slides.length))
+          setIndex(sliderIndexAt(track.scrollLeft, track.clientWidth, images.length))
         }}
         className="flex size-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {slides.map((slide, slideIndex) => (
+        {images.map((image, imageIndex) => (
           <div
-            key={`${slideIndex}-${slide.key}`}
+            key={`${imageIndex}-${image.key}`}
             className="relative size-full shrink-0 snap-start"
           >
-            <SlideImage slide={slide} />
+            <CardImageView image={image} />
           </div>
         ))}
       </div>
-      <span className={BADGE_CLASS}>{slidePositionLabel(index, slides.length)}</span>
+      <span className={BADGE_CLASS}>{sliderPositionLabel(index, images.length)}</span>
       {/* 細かいポインタの端末（PC）では、続きがあることに気づけるようボタンを常に表示する。 */}
-      <SlideButton
+      <SliderButton
+        ref={prevRef}
         direction="prev"
         disabled={index === 0}
-        onClick={() => scrollToSlide(index - 1)}
+        onClick={() => scrollToIndex(index - 1)}
       />
-      <SlideButton
+      <SliderButton
+        ref={nextRef}
         direction="next"
         disabled={index === last}
-        onClick={() => scrollToSlide(index + 1)}
+        onClick={() => scrollToIndex(index + 1)}
       />
     </>
   )
 }
 
-function SlideButton({
+function SliderButton({
+  ref,
   direction,
   disabled,
   onClick,
 }: {
+  ref: Ref<HTMLButtonElement>
   direction: 'prev' | 'next'
   disabled: boolean
   onClick: () => void
@@ -80,6 +94,7 @@ function SlideButton({
   const isPrev = direction === 'prev'
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onClick}
       disabled={disabled}
@@ -91,13 +106,13 @@ function SlideButton({
   )
 }
 
-function SlideImage({ slide }: { slide: Slide }) {
+function CardImageView({ image }: { image: CardImage }) {
   const [failed, setFailed] = useState(false)
   return (
     <>
-      {slide.imageUrl && !failed ? (
+      {image.imageUrl && !failed ? (
         <img
-          src={slide.imageUrl}
+          src={image.imageUrl}
           alt=""
           loading="lazy"
           referrerPolicy="no-referrer"
@@ -109,11 +124,7 @@ function SlideImage({ slide }: { slide: Slide }) {
           🍽️
         </div>
       )}
-      {slide.videoLabel && (
-        <span className="absolute bottom-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white">
-          動画
-        </span>
-      )}
+      {image.showVideoLabel && <span className={`${LABEL_CLASS} bottom-2 left-2`}>動画</span>}
     </>
   )
 }

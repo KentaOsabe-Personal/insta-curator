@@ -286,21 +286,7 @@ class FakeGateway:
         now = timezone.now().replace(minute=0, second=0, microsecond=0)
         offset = sum(ord(char) for char in username) % len(self._SAMPLES)
         media = tuple(
-            FetchedMedia(
-                media_id=f"fake_{username}_{index}",
-                caption=self._SAMPLES[(offset + index) % len(self._SAMPLES)][1],
-                permalink=f"https://www.instagram.com/{username}/",
-                media_type=self._SAMPLES[(offset + index) % len(self._SAMPLES)][0],
-                media_url="",
-                thumbnail_url="",
-                posted_at=now - timedelta(hours=offset * 3 + index * 19),
-                children=(
-                    self._carousel_children(f"fake_{username}_{index}")
-                    if include_children
-                    and self._SAMPLES[(offset + index) % len(self._SAMPLES)][0] == "CAROUSEL_ALBUM"
-                    else ()
-                ),
-            )
+            self._media(username, index, offset, now, include_children=include_children)
             for index in range(min(media_limit, 4))
         )
         return FetchedProfile(
@@ -314,6 +300,26 @@ class FakeGateway:
 
     def fetch_token_status(self) -> None:
         return None
+
+    def _media(
+        self, username: str, index: int, offset: int, now: datetime, *, include_children: bool
+    ) -> FetchedMedia:
+        media_id = f"fake_{username}_{index}"
+        media_type, caption = self._SAMPLES[(offset + index) % len(self._SAMPLES)]
+        return FetchedMedia(
+            media_id=media_id,
+            caption=caption,
+            permalink=f"https://www.instagram.com/{username}/",
+            media_type=media_type,
+            media_url="",
+            thumbnail_url="",
+            posted_at=now - timedelta(hours=offset * 3 + index * 19),
+            children=(
+                self._carousel_children(media_id)
+                if include_children and media_type == "CAROUSEL_ALBUM"
+                else ()
+            ),
+        )
 
     @staticmethod
     def _carousel_children(media_id: str) -> tuple[FetchedChild, ...]:
