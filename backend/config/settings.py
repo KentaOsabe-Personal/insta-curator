@@ -69,6 +69,14 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": None,
 }
 
+# アプリのログ（抽出に使ったトークン数など）を INFO から標準エラーに出す。docker compose logs で見る。
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"instagram": {"handlers": ["console"], "level": "INFO"}},
+}
+
 # Instagram Graph API（Business Discovery）
 IG_USER_ID = os.environ.get("IG_USER_ID", "").strip()
 IG_ACCESS_TOKEN = os.environ.get("IG_ACCESS_TOKEN", "").strip()
@@ -77,6 +85,14 @@ IG_GRAPH_API_BASE_URL = "https://graph.facebook.com"
 IG_MEDIA_LIMIT = _env_int("IG_MEDIA_LIMIT", 12)
 IG_MIN_FETCH_INTERVAL_MINUTES = _env_int("IG_MIN_FETCH_INTERVAL_MINUTES", 30)
 IG_HTTP_TIMEOUT_SECONDS = 15.0
+
+# キャプションからの場所の抽出（Anthropic API）。キーが空のときはダミーの抽出（デモモード）で動く。
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+CAPTION_EXTRACTION_MODEL = "claude-haiku-5-5"
+# 抽出の API は 1 回で最大 10 件を同期で抽出するので、1 件が長く止まらないよう短めにする。
+# SDK は 429・5xx・タイムアウトを自動でやり直す。それでも失敗したら、その投稿は未抽出に戻す。
+CAPTION_EXTRACTION_TIMEOUT_SECONDS = 30.0
+CAPTION_EXTRACTION_MAX_RETRIES = 1
 
 # 保存した投稿の画像の保存先。Docker では名前付きボリュームに置き、コンテナを作り直しても残す。
 SAVED_IMAGES_DIR = Path(os.environ.get("SAVED_IMAGES_DIR", "").strip() or BASE_DIR / "saved-images")

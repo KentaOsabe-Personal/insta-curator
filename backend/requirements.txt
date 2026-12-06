@@ -1,4 +1,5 @@
 Django==6.0.7
 djangorestframework==3.17.1
+anthropic==2.17.0
 httpx==0.28.1
 mysqlclient==2.2.7
