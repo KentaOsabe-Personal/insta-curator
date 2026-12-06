@@ -106,8 +106,39 @@ ANTHROPIC_API_KEY=sk-ant-...
 注意点:
 
 - 呼び出しごとに、使ったトークン数をバックエンドのログに出します（`docker compose logs backend` で「場所を抽出しました」の行）。1 投稿あたりの費用の目安は約 $0.0004 です。
-- 抽出は投稿ごとに一度だけなので、キーを設定する前にデモモードで抽出した投稿は、ダミーの場所のまま残ります。
+- 費用の上限はアプリでは設けません。Claude Console のワークスペースの利用上限（spend limit）を、必ず設定してください。特に、下の `--all` でのやり直しは、抽出したすべての投稿の分の費用がかかります。
+- 抽出は投稿ごとに一度だけなので、キーを設定する前にデモモードで抽出した投稿は、ダミーの場所のまま残ります。下の「抽出のやり直し」で、本物の抽出にやり直せます。
 - API のエラーやタイムアウトで抽出できなかった投稿は未抽出に戻り、次の取得のあとにやり直します。
+
+### 抽出のやり直し
+
+抽出の項目やプロンプトを変えたとき、またはデモモードのあとでキーを設定したときは、management command で抽出をやり直します（画面には再抽出のボタンはありません）。対象の抽出結果を消してから、同期で抽出し直し、作り直した件数と失敗した件数を表示します。
+
+キーを設定したあと、デモモードのダミーの結果をやり直す手順:
+
+1. `.env` に `ANTHROPIC_API_KEY` を設定し、バックエンドを起動し直してキーを読み込ませる
+
+```bash
+docker compose up -d backend
+```
+
+2. ダミーの結果（モデル名 `fake`）だけをやり直す。終わったら、最初の行が `抽出に使うモデル: claude-haiku-5-5` になっていることを確かめる（`fake` と出たら、キーが読み込まれておらず、ダミーのまま作り直されています。`.env` を直して 1 からやり直してください）
+
+```bash
+docker compose run --rm backend python manage.py reextract_captions --model fake
+```
+
+対象は、次の 3 つから 1 つを選びます。
+
+| 指定                               | やり直す対象                                                 |
+| ---------------------------------- | ------------------------------------------------------------ |
+| `--model <モデル名>`               | 指定したモデルの結果（ダミーの結果は `fake`）                |
+| `--prompt-version-below <バージョン>` | 指定したプロンプトのバージョンより古い結果（プロンプトを変えたあと） |
+| `--all`                            | すべての結果（費用が最もかかります）                         |
+
+- 抽出中（画面からの抽出が処理中）の投稿は対象にしません。
+- やり直しで一時的な失敗が起きた投稿は未抽出に戻り、画面からの抽出で再び対象になります。
+- アカウントを削除していて元の投稿も保存もない投稿は、結果を消すだけです。アカウントを登録し直して取得すると、画面からの抽出で対象になります。
 
 ## API
 
@@ -160,7 +191,8 @@ docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 - `backend/instagram/services.py`: 取得のユースケース（`media_id` で upsert、間隔制限によるスキップ、保存の結び付け直し）
 - `backend/instagram/saved_posts.py` / `image_downloader.py`: 保存のユースケースと、保存した投稿の画像のダウンロード（Docker では名前付きボリューム `saved_images` に置きます）
 - `backend/instagram/extraction.py`: LLM との境界。キャプションとユーザー名だけを受け取り、場所の一覧か refusal を返します。`ClaudeExtractor` は structured outputs で応答を JSON に縛り、API キーや SDK の例外を外に出しません。キーがないときは `FakeExtractor`（デモモード）を使います
-- `backend/instagram/caption_extractions.py`: 抽出のユースケース（`media_id` ごとの確保による二重実行の防止、10 分を過ぎた抽出中の拾い直し、一時的な失敗を未抽出に戻す）
+- `backend/instagram/caption_extractions.py`: 抽出のユースケース（`media_id` ごとの確保による二重実行の防止、10 分を過ぎた抽出中の拾い直し、一時的な失敗を未抽出に戻す、やり直し）
+- `backend/instagram/management/commands/reextract_captions.py`: 抽出をやり直す management command
 - `backend/instagram/video_streamer.py`: 動画の中継。中継する URL は DB に取得済みの値だけを使い、クライアントから受け取りません
 - `frontend/src/*Api.ts` / `*Dto.ts` / `fetchState.ts`: HTTP 通信、レスポンスの実行時検証、取得状態の純粋な状態遷移
 

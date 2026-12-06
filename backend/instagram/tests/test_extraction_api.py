@@ -31,6 +31,9 @@ class _RecordingExtractor:
             raise outcome
         if outcome is not None:
             return outcome
+        return self.default_outcome(caption)
+
+    def default_outcome(self, caption: str):
         return (Place(name=caption, area="恵比寿", category="ラーメン", confidence="high"),)
 
 
