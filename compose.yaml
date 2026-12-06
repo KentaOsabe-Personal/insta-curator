@@ -49,6 +49,8 @@ services:
       IG_GRAPH_API_VERSION: ${IG_GRAPH_API_VERSION:-v27.0}
       IG_MEDIA_LIMIT: ${IG_MEDIA_LIMIT:-12}
       IG_MIN_FETCH_INTERVAL_MINUTES: ${IG_MIN_FETCH_INTERVAL_MINUTES:-30}
+      # 場所の抽出に使う。バックエンドにだけ渡す。空のときはダミーの抽出（デモモード）で動く。
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       SAVED_IMAGES_DIR: /data/saved-images
     depends_on:
       db:

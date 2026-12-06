@@ -5,6 +5,7 @@ from pathlib import Path
 # テストでは実トークンを持ち込まず、外部 API を呼ばない。
 os.environ["IG_USER_ID"] = ""
 os.environ["IG_ACCESS_TOKEN"] = ""
+os.environ["ANTHROPIC_API_KEY"] = ""
 
 from .settings import *  # noqa: F403
 from .settings import DATABASES
