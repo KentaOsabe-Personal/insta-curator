@@ -64,6 +64,15 @@ class ExtractionApiTestCase(APITestCase):
             posted_at=datetime(2026, 11, day, tzinfo=UTC),
         )
 
+    def _save(self, post: Post, tab: Tab | None = None) -> dict:
+        """投稿を保存する。画像のダウンロードは通信せずに失敗させる。"""
+        with patch("instagram.views.build_image_downloader", return_value=_NoImageDownloader()):
+            response = self.client.post(
+                "/api/saved", {"postId": post.id, "tabId": (tab or self.food).id}, format="json"
+            )
+        self.assertEqual(response.status_code, 201)
+        return response.data
+
     def _run(self) -> dict:
         response = self.client.post("/api/extractions/run")
         self.assertEqual(response.status_code, 200)
@@ -261,14 +270,6 @@ class ExtractionTargetTests(ExtractionApiTestCase):
 
 class ExtractionInListsTests(ExtractionApiTestCase):
     """投稿一覧と保存一覧の各投稿に付く extraction。"""
-
-    def _save(self, post: Post) -> dict:
-        with patch("instagram.views.build_image_downloader", return_value=_NoImageDownloader()):
-            response = self.client.post(
-                "/api/saved", {"postId": post.id, "tabId": self.food.id}, format="json"
-            )
-        self.assertEqual(response.status_code, 201)
-        return response.data
 
     # テストケース: 場所 2 件・場所 0 件・refusal・未抽出の投稿を投稿一覧で読み込む
     # 期待値: それぞれ ok（場所はキャプションに出てくる順、分からない項目は null）、ok（空）、
