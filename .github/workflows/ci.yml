@@ -46,11 +46,11 @@ jobs:
           --health-start-period=20s
     steps:
       - uses: actions/checkout@v7
+      - name: Install MySQL client and headers
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y default-mysql-client default-libmysqlclient-dev pkg-config
       # サービスコンテナには初期化スクリプトをマウントできないため、ローカルの初回初期化と同じスクリプトをここで実行する
       - name: Grant test database privileges
         run: sh ../db/init/grant-test-databases.sh
-      - name: Install MySQL client headers
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y default-libmysqlclient-dev pkg-config
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
