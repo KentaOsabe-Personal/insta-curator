@@ -7,7 +7,7 @@
 投稿のキャプションに書かれた**場所**（店名・エリア・ジャンル）を LLM で**抽出**し、構造化したデータとして持つ（用語は `GLOSSARY.md`）。次のことに使う。
 
 - 投稿一覧と保存一覧で、エリアやジャンルの語でも検索できるようにする
-- [Google Places での補完](places-enrichment.md)に、店名とエリアを渡す
+- [Google マップを開くリンク](maps-links.md)に、店名とエリアを渡す
 
 ## 現状
 
@@ -109,7 +109,7 @@ backend/instagram/extraction.py   # LLM との境界。キーや SDK の例外�
 ### やり直し（management command）
 
 - `python manage.py reextract_captions`：対象の抽出結果を消してから、同期で抽出し直す。対象は「すべて」「指定したモデル（例：ダミー）の結果」「指定したプロンプトのバージョンより古い結果」から選ぶ。
-- やり直すと場所の行は作り直される。Places で確定した補完をどう引き継ぐかは、[Places の計画](places-enrichment.md)で決める。
+- やり直すと場所の行は作り直される。[Google マップへのリンク](maps-links.md)は表示のたびに抽出結果から作り、何も保存しないので、引き継ぐものはない。
 
 ### 検索
 
