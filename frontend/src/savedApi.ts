@@ -7,6 +7,8 @@ export type SavedQuery = {
   /** 保存したときのタブ。null なら絞り込まない。 */
   tabId: number | null
   status: SavedStatusFilter
+  /** 検索語。キャプションと、抽出した場所の名前・エリア・ジャンルに当たる。空なら絞り込まない。 */
+  query: string
 }
 
 export async function listSaved(params: SavedQuery, signal?: AbortSignal): Promise<SavedPost[]> {
@@ -16,6 +18,9 @@ export async function listSaved(params: SavedQuery, signal?: AbortSignal): Promi
   }
   if (params.status !== 'all') {
     search.set('status', params.status)
+  }
+  if (params.query.trim() !== '') {
+    search.set('q', params.query.trim())
   }
   const query = search.toString()
   return parseSavedList(await requestJson(`/api/saved${query ? `?${query}` : ''}`, { signal }))
