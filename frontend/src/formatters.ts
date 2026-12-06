@@ -74,7 +74,7 @@ function withoutReading(text: string): string {
 
 /**
  * 場所を Google マップで検索する URL。検索語は「店名 エリア」（エリアがなければ店名だけ）で、
- * ジャンルは入れない。店名がなければ店が決まらないので null。
+ * ジャンルは入れない。店名がなければ場所が決まらないので null（リンクを付けない）。
  */
 export function mapsSearchUrl(place: ExtractedPlace): string | null {
   const name = place.name ? withoutReading(place.name) : ''

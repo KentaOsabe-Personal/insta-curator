@@ -8,6 +8,13 @@ import {
 import { previewImageUrl } from '../src/postsDto'
 import type { Post } from '../src/postsDto'
 
+const place = (fields: Partial<ExtractedPlace>): ExtractedPlace => ({
+  name: null,
+  area: null,
+  category: null,
+  ...fields,
+})
+
 describe('formatRelativeTime', () => {
   const now = new Date('2026-11-16T12:00:00+09:00')
 
@@ -70,13 +77,6 @@ describe('previewImageUrl', () => {
 })
 
 describe('describePlace', () => {
-  const place = (fields: Partial<ExtractedPlace>): ExtractedPlace => ({
-    name: null,
-    area: null,
-    category: null,
-    ...fields,
-  })
-
   // テストケース: 店名・エリア・ジャンルのそろい方が違う場所
   // 期待値: 「店名（エリア）・ジャンル」の形で、分からない項目は省く。何も分からなければ空文字
   it('formats name, area and category', () => {
@@ -94,12 +94,6 @@ describe('describePlace', () => {
 })
 
 describe('mapsSearchUrl', () => {
-  const place = (fields: Partial<ExtractedPlace>): ExtractedPlace => ({
-    name: null,
-    area: null,
-    category: null,
-    ...fields,
-  })
   const query = (url: string | null) =>
     url === null ? null : new URL(url).searchParams.get('query')
 
