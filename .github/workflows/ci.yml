@@ -19,10 +19,38 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # テストは本番と同じ MySQL で動かす。値は compose.yaml の既定値に合わせる。
+    env:
+      MYSQL_HOST: 127.0.0.1
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: insta_curator
+      MYSQL_USER: insta_curator
+      MYSQL_PASSWORD: insta_curator_password
+      MYSQL_ROOT_PASSWORD: root_password
+    services:
+      db:
+        image: mysql:8.4
+        ports:
+          - 3306:3306
+        env:
+          MYSQL_DATABASE: insta_curator
+          MYSQL_USER: insta_curator
+          MYSQL_PASSWORD: insta_curator_password
+          MYSQL_ROOT_PASSWORD: root_password
+        # 初期化中の一時サーバーは TCP を受けないので、TCP で確かめて初期化の完了を待つ
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+          --health-start-period=20s
     steps:
       - uses: actions/checkout@v7
-      - name: Install MySQL client headers
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y default-libmysqlclient-dev pkg-config
+      - name: Install MySQL client and headers
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y default-mysql-client default-libmysqlclient-dev pkg-config
+      # サービスコンテナには初期化スクリプトをマウントできないため、ローカルの初回初期化と同じスクリプトをここで実行する
+      - name: Grant test database privileges
+        run: sh ../db/init/grant-test-databases.sh
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
@@ -30,7 +58,7 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
       - name: Test
-        run: python manage.py test
+        run: python manage.py test --noinput
         env:
           DJANGO_SETTINGS_MODULE: config.test_settings
       - name: Lint
