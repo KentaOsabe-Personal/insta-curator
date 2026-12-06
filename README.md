@@ -122,7 +122,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 docker compose up -d backend
 ```
 
-2. ダミーの結果（モデル名 `fake`）だけをやり直す。最初の行に `抽出に使うモデル: claude-haiku-5-5` と出ることを確かめる（`fake` と出たら、キーが読み込まれていません）
+2. ダミーの結果（モデル名 `fake`）だけをやり直す。終わったら、最初の行が `抽出に使うモデル: claude-haiku-5-5` になっていることを確かめる（`fake` と出たら、キーが読み込まれておらず、ダミーのまま作り直されています。`.env` を直して 1 からやり直してください）
 
 ```bash
 docker compose run --rm backend python manage.py reextract_captions --model fake
