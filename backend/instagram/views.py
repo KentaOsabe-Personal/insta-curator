@@ -10,7 +10,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .caption_extractions import extractions_by_media_id, run_extractions
+from .caption_extractions import extractions_by_media_id, place_matches, run_extractions
 from .extraction import build_extractor
 from .gateway import AccountNotFoundError, InstagramGatewayError, build_gateway
 from .image_downloader import build_image_downloader
@@ -47,6 +47,11 @@ def _read_id_param(request: Request, name: str) -> int | None:
     if not value.isdigit():
         raise InvalidQueryParam(f"{name} は数値で指定してください。")
     return int(value)
+
+
+def _read_query(request: Request) -> str:
+    """検索語。前後の空白を除き、長すぎる分は切り捨てる。空なら絞り込まない。"""
+    return request.query_params.get("q", "").strip()[:_MAX_QUERY_LENGTH]
 
 
 def _bad_request(message: str) -> Response:
@@ -242,9 +247,9 @@ class PostListView(APIView):
         if account_id is not None:
             posts = posts.filter(account_id=account_id)
 
-        query = request.query_params.get("q", "").strip()[:_MAX_QUERY_LENGTH]
+        query = _read_query(request)
         if query:
-            posts = posts.filter(caption__icontains=query)
+            posts = posts.filter(Q(caption__icontains=query) | place_matches(query))
 
         before = request.query_params.get("before")
         if before:
@@ -326,7 +331,7 @@ def _get_saved_or_error(pk: str) -> SavedPost | Response:
 
 class SavedListCreateView(APIView):
     def get(self, request: Request) -> Response:
-        """保存の一覧。保存した順（新しい順）で、ページ分けはしない。"""
+        """保存の一覧。保存した順（新しい順）で、ページ分けはしない。タブ・状態・検索語で絞り込める。"""
         try:
             tab_id = _read_id_param(request, "tab")
         except InvalidQueryParam as error:
@@ -339,6 +344,15 @@ class SavedListCreateView(APIView):
             if status_param not in SavedPost.Status.values:
                 return _bad_request("status は want か done で指定してください。")
             saved_posts = saved_posts.filter(status=status_param)
+        query = _read_query(request)
+        if query:
+            # キャプションは、カードに表示しているもの（元の投稿が残っていればその投稿の、
+            # 消えていればスナップショットの）を対象にする。
+            saved_posts = saved_posts.filter(
+                Q(post__isnull=False, post__caption__icontains=query)
+                | Q(post__isnull=True, caption__icontains=query)
+                | place_matches(query)
+            )
         saved_posts = list(saved_posts.order_by("-saved_at", "-id"))
         extractions = extractions_by_media_id(saved.media_id for saved in saved_posts)
         return Response(

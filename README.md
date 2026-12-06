@@ -127,9 +127,9 @@ ANTHROPIC_API_KEY=sk-ant-...
 | POST   | `/api/accounts/{id}/fetch` | 1アカウントを取得                                          |
 | POST   | `/api/fetch`               | 有効な全アカウントを取得 `{ force, tabId? }`（false は間隔制限あり） |
 | POST   | `/api/extractions/run`     | 未抽出の投稿を新しい順に最大 10 件抽出し、`{ extracted, remaining }` を返す。`extracted` は今回抽出を終えた（成功か refusal になった）件数、`remaining` は残りの未抽出の件数。一度抽出を終えた投稿は二度と対象にしない。画面は `remaining` が 0 か `extracted` が 0 になるまで繰り返し呼ぶ |
-| GET    | `/api/posts?tab=&account=&q=&before=&limit=` | 投稿一覧（新しい順、1回最大200件）。`q` はキャプションの部分一致。`{ posts, nextCursor }` を返し、続きは `before=<nextCursor>` で取得（最後のページは `nextCursor: null`）。各投稿の `saved` は未保存なら `null`、保存済みなら `{ id, hasMemo }`。投稿と子メディアの `videoUrl` は動画を中継する API のパス（動画でない・動画の URL がないときは空文字）。各投稿の `extraction` は `{ status, places }`（`status` は `pending`（未抽出・抽出中）/ `ok` / `refused`、`places` は `{ name, area, category, confidence }` をキャプションに出てくる順に。分からない項目は `null`、`confidence` は `high` / `low`） |
+| GET    | `/api/posts?tab=&account=&q=&before=&limit=` | 投稿一覧（新しい順、1回最大200件）。`q` はキャプション、または抽出した場所の名前・エリア・ジャンルの部分一致（複数の場所が当たっても重複しない）。`{ posts, nextCursor }` を返し、続きは `before=<nextCursor>` で取得（最後のページは `nextCursor: null`）。各投稿の `saved` は未保存なら `null`、保存済みなら `{ id, hasMemo }`。投稿と子メディアの `videoUrl` は動画を中継する API のパス（動画でない・動画の URL がないときは空文字）。各投稿の `extraction` は `{ status, places }`（`status` は `pending`（未抽出・抽出中）/ `ok` / `refused`、`places` は `{ name, area, category, confidence }` をキャプションに出てくる順に。分からない項目は `null`、`confidence` は `high` / `low`） |
 | GET    | `/api/posts/{id}/videos/{mediaId}` | 投稿（または子メディア）の動画を CDN から中継する。`Range` をそのまま渡し、206 を返す。動画がないときは 404、CDN から取れないとき（期限切れなど）は 502 |
-| GET    | `/api/saved?tab=&status=`  | 保存一覧（保存した順、ページ分けなし）。`tab` は保存したときのタブ、`status` は `want`（気になる）/ `done`（済み）。`post.extraction` は投稿一覧と同じ形 |
+| GET    | `/api/saved?tab=&status=&q=` | 保存一覧（保存した順、ページ分けなし）。`tab` は保存したときのタブ、`status` は `want`（気になる）/ `done`（済み）。`q` は投稿一覧と同じ検索語で、キャプションは元の投稿が残っていればその投稿の、消えていればスナップショットのものに当たる。`post.extraction` は投稿一覧と同じ形 |
 | POST   | `/api/saved`               | 保存 `{ postId, tabId }`。画像をダウンロードしてから 201 を返す。投稿・タブが見つからない、保存済みのときは 400 |
 | PATCH  | `/api/saved/{id}`          | 更新 `{ memo?, status? }`（メモは 200 文字まで）                 |
 | DELETE | `/api/saved/{id}`          | 保存の解除（ダウンロードした画像も消す）                   |

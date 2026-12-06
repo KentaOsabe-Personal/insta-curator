@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef, Prefetch, QuerySet
+from django.db.models import Exists, OuterRef, Prefetch, Q, QuerySet
 from django.utils import timezone
 
 from .extraction import PROMPT_VERSION, CaptionExtractor, ExtractionFailedError, Place, Refused
@@ -63,6 +63,19 @@ def extractions_by_media_id(media_ids: Iterable[str]) -> dict[str, CaptionExtrac
             media_id__in=set(media_ids)
         ).prefetch_related(Prefetch("places", queryset=ExtractedPlace.objects.order_by("position")))
     }
+
+
+def place_matches(query: str) -> Exists:
+    """media_id が同じ抽出結果の場所のうち、名前・エリア・ジャンルのどれかが query を含むものがあるか。
+
+    media_id を持つ一覧（投稿・保存）の絞り込みに使う。Exists なので、複数の場所が当たっても
+    投稿が重複しない。
+    """
+    return Exists(
+        ExtractedPlace.objects.filter(extraction__media_id=OuterRef("media_id")).filter(
+            Q(name__icontains=query) | Q(area__icontains=query) | Q(category__icontains=query)
+        )
+    )
 
 
 def _blocking_extractions() -> QuerySet[CaptionExtraction]:

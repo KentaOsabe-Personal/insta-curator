@@ -1,8 +1,8 @@
-import { useState } from 'react'
 import type { Account } from './accountsDto'
 import { countNewPosts, isNewPost } from './newPosts'
 import PostCard from './PostCard'
 import type { Post } from './postsDto'
+import SearchBox, { SearchSummary } from './SearchBox'
 
 type Props = {
   posts: Post[]
@@ -20,45 +20,6 @@ type Props = {
   onLoadMore: () => void
   onSave: (post: Post) => Promise<void>
   onUnsave: (post: Post) => Promise<void>
-}
-
-type SearchBoxProps = {
-  query: string
-  onSearch: (query: string) => void
-}
-
-/** 確定した検索語が外から変わったとき（ハッシュタグのクリックなど）は、key で作り直して入力欄を合わせる。 */
-function SearchBox({ query, onSearch }: SearchBoxProps) {
-  const [draft, setDraft] = useState(query)
-
-  return (
-    <form
-      role="search"
-      onSubmit={(event) => {
-        event.preventDefault()
-        onSearch(draft)
-      }}
-      className="flex gap-2"
-    >
-      <label className="flex-1">
-        <span className="sr-only">キャプションを検索</span>
-        <input
-          type="search"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="キャプションを検索（#タグも可）"
-          maxLength={100}
-          className="w-full rounded-md border border-line bg-panel px-3 py-1.5 text-sm"
-        />
-      </label>
-      <button
-        type="submit"
-        className="rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-semibold hover:bg-accent-soft"
-      >
-        検索
-      </button>
-    </form>
-  )
 }
 
 export default function PostFeed(props: Props) {
@@ -102,20 +63,7 @@ export default function PostFeed(props: Props) {
 
       <div className="mb-4 space-y-2">
         <SearchBox key={props.query} query={props.query} onSearch={props.onSearch} />
-        {props.query && (
-          <p className="flex items-center gap-2 text-sm">
-            <span>
-              「<strong className="break-all">{props.query}</strong>」を含む投稿
-            </span>
-            <button
-              type="button"
-              onClick={() => props.onSearch('')}
-              className="text-muted hover:underline"
-            >
-              検索をクリア
-            </button>
-          </p>
-        )}
+        <SearchSummary query={props.query} noun="投稿" onClear={() => props.onSearch('')} />
       </div>
 
       {props.error && (
@@ -131,7 +79,7 @@ export default function PostFeed(props: Props) {
       ) : props.posts.length === 0 ? (
         <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-muted">
           {props.query
-            ? `「${props.query}」を含む投稿はありません。`
+            ? `「${props.query}」に当たる投稿はありません。`
             : 'まだ投稿がありません。左のフォームからアカウントを登録すると、ここに最新の投稿が並びます。'}
         </p>
       ) : (
