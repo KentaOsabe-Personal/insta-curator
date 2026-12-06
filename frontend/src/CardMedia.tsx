@@ -49,7 +49,14 @@ function MediaSlider({ images }: { images: CardImage[] }) {
         ref={trackRef}
         onScroll={(event) => {
           const track = event.currentTarget
-          setIndex(sliderIndexAt(track.scrollLeft, track.clientWidth, images.length))
+          const next = sliderIndexAt(track.scrollLeft, track.clientWidth, images.length)
+          if (next !== index) {
+            // 見えなくなった子メディアの動画を鳴らし続けないよう、切り替えたら止める。
+            track.querySelectorAll('video').forEach((video) => {
+              video.pause()
+            })
+            setIndex(next)
+          }
         }}
         className="flex size-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
@@ -106,8 +113,45 @@ function SliderButton({
   )
 }
 
+/** いま再生中の動画。別の動画を再生したら止めて、同時に鳴るのを 1 本にする。 */
+let playingVideo: HTMLVideoElement | null = null
+
+/**
+ * タップで動画に切り替わった直後に再生を始める。失敗しても操作部品から再生し直せる。
+ * 再描画のたびに呼ばれて一時停止中の動画が動き出さないよう、ref には同じ関数を渡す。
+ */
+function startPlaying(video: HTMLVideoElement | null) {
+  video?.play().catch(() => undefined)
+}
+
+/** idle: サムネイルと再生ボタン、playing: 動画、error: 再生できなかった（サムネイルに戻す）。 */
+type VideoState = 'idle' | 'playing' | 'error'
+
 function CardImageView({ image }: { image: CardImage }) {
   const [failed, setFailed] = useState(false)
+  const [videoState, setVideoState] = useState<VideoState>('idle')
+
+  if (image.videoUrl && videoState === 'playing') {
+    return (
+      <video
+        ref={startPlaying}
+        src={image.videoUrl}
+        controls
+        playsInline
+        preload="metadata"
+        onPlay={(event) => {
+          const video = event.currentTarget
+          if (playingVideo && playingVideo !== video) {
+            playingVideo.pause()
+          }
+          playingVideo = video
+        }}
+        onError={() => setVideoState('error')}
+        className="size-full bg-black object-contain"
+      />
+    )
+  }
+
   return (
     <>
       {image.imageUrl && !failed ? (
@@ -124,7 +168,26 @@ function CardImageView({ image }: { image: CardImage }) {
           🍽️
         </div>
       )}
-      {image.showVideoLabel && <span className={`${LABEL_CLASS} bottom-2 left-2`}>動画</span>}
+      {image.videoUrl && videoState === 'idle' && (
+        <button
+          type="button"
+          onClick={() => setVideoState('playing')}
+          aria-label="動画を再生"
+          className="group absolute inset-0 grid place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        >
+          <span
+            aria-hidden="true"
+            className="grid size-14 place-items-center rounded-full bg-black/55 pl-1 text-2xl text-white shadow group-hover:bg-black/70"
+          >
+            ▶
+          </span>
+        </button>
+      )}
+      {videoState === 'error' ? (
+        <span className={`${LABEL_CLASS} bottom-2 left-2`}>再生できませんでした</span>
+      ) : (
+        image.showVideoLabel && <span className={`${LABEL_CLASS} bottom-2 left-2`}>動画</span>
+      )}
     </>
   )
 }

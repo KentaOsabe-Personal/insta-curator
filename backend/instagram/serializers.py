@@ -249,11 +249,14 @@ def _saved_post_content(saved: SavedPost) -> dict:
 def _image_fields(
     media_type: str, downloaded_url: str | None, live_media_url: str, live_thumbnail_url: str
 ) -> dict:
-    """画面が読む方の項目に画像の URL を入れる（動画はサムネイル、それ以外はメディア URL）。"""
+    """画面が読む方の項目に画像の URL を入れる（動画はサムネイル、それ以外はメディア URL）。
+
+    動画の本体はダウンロードしないため、mediaUrl には元の投稿の動画の URL をそのまま入れる。
+    """
     if downloaded_url is None:
         return {"mediaUrl": live_media_url, "thumbnailUrl": live_thumbnail_url}
     if media_type == "VIDEO":
-        return {"mediaUrl": "", "thumbnailUrl": downloaded_url}
+        return {"mediaUrl": live_media_url, "thumbnailUrl": downloaded_url}
     return {"mediaUrl": downloaded_url, "thumbnailUrl": ""}
 
 

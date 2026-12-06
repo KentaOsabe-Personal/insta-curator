@@ -376,7 +376,8 @@ class SavedImageTests(SavedApiTestCase):
 
     # テストケース: 1 枚目と、画像・動画・URL なしの子メディアを持つカルーセルを保存する
     # 期待値: 1 枚目と子メディア（動画はサムネイル、URL なしは除く）を順にダウンロードし、
-    #         画像 API で同じ中身と Content-Type が返る。動画の本体はダウンロードしない
+    #         画像 API で同じ中身と Content-Type が返る。動画の本体はダウンロードせず、
+    #         mediaUrl には元の投稿の動画の URL が入る
     def test_downloads_cover_and_children(self):
         self.downloader.images = {
             "https://cdn.example/cover.jpg": _JPEG,
@@ -399,7 +400,11 @@ class SavedImageTests(SavedApiTestCase):
         self.assertEqual((post["mediaUrl"], post["thumbnailUrl"]), (f"{base}/cover", ""))
         self.assertEqual(
             [(child["mediaUrl"], child["thumbnailUrl"]) for child in post["children"]],
-            [(f"{base}/child-0", ""), ("", f"{base}/child-1"), ("", "")],
+            [
+                (f"{base}/child-0", ""),
+                ("https://cdn.example/c2.mp4", f"{base}/child-1"),
+                ("", ""),
+            ],
         )
         self.assertEqual(self._image(f"{base}/cover"), (200, b"jpeg-cover", "image/jpeg"))
         self.assertEqual(self._image(f"{base}/child-0"), (200, b"png-child", "image/png"))
@@ -436,8 +441,9 @@ class SavedImageTests(SavedApiTestCase):
         )
         self.assertEqual(self._image(f"{base}/child-0"), (200, b"png-child", "image/png"))
 
-    # テストケース: 動画の投稿を保存する
-    # 期待値: サムネイルだけをダウンロードし、thumbnailUrl に画像 API の URL が入る
+    # テストケース: 動画の投稿を保存する。そのあとアカウントを削除する
+    # 期待値: サムネイルだけをダウンロードし、thumbnailUrl に画像 API の URL、mediaUrl に
+    #         元の投稿の動画の URL が入る。元の投稿が消えると mediaUrl だけ空文字になる
     def test_downloads_video_thumbnail(self):
         video = self._create_post(
             "video",
@@ -450,9 +456,15 @@ class SavedImageTests(SavedApiTestCase):
         response = self._save(video)
         self.assertEqual(self.downloader.requested, ["https://cdn.example/v_thumb.jpg"])
         post = response.data["post"]
+        thumbnail = f"/api/saved/{response.data['id']}/images/cover"
         self.assertEqual(
-            (post["mediaUrl"], post["thumbnailUrl"]),
-            ("", f"/api/saved/{response.data['id']}/images/cover"),
+            (post["mediaUrl"], post["thumbnailUrl"]), ("https://cdn.example/v.mp4", thumbnail)
+        )
+
+        self.client.delete(f"/api/accounts/{self.account.id}")
+        [saved] = self._list()
+        self.assertEqual(
+            (saved["post"]["mediaUrl"], saved["post"]["thumbnailUrl"]), ("", thumbnail)
         )
 
     # テストケース: 画像をダウンロードした保存を解除する
