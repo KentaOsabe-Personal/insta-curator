@@ -138,8 +138,9 @@ class VideoStreamApiTests(VideoApiTestCase):
             with self.subTest(path):
                 response = self.client.get(path, headers={"Range": "bytes=0-"})
                 self.assertEqual(response.status_code, 206)
+                # 本文を読み切ると、テストクライアントが response.close() を呼ぶ。テストから呼び直すと
+                # request_finished で DB 接続が閉じられ、MySQL ではテストのトランザクションが切れる。
                 self.assertEqual(b"".join(response.streaming_content), body)
-                response.close()
                 self.assertEqual(response["Content-Type"], "video/mp4")
                 self.assertEqual(response["Content-Length"], str(len(body)))
                 self.assertEqual(response["Content-Range"], f"bytes 0-{len(body) - 1}/1000")

@@ -116,13 +116,18 @@ IG_ACCESS_TOKEN=EAAG...
 ## テスト・チェック
 
 ```bash
-docker compose run --rm --no-deps backend sh -c "DJANGO_SETTINGS_MODULE=config.test_settings python manage.py test && ruff check . && ruff format --check ."
+docker compose run --rm backend sh -c "DJANGO_SETTINGS_MODULE=config.test_settings python manage.py test --noinput && ruff check . && ruff format --check ."
 ```
 
 ```bash
 docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 ```
 
+- backend: テストは本番と同じ MySQL（`db` のコンテナ）で動きます。コマンドが `db` を起動し、開発用 DB（`insta_curator`）とは別のテスト用 DB（`test_insta_curator`）を作って、終わったら消します
+  - テスト用 DB を作る権限は、MySQL のボリュームを初めて作るときに `db/init/grant-test-databases.sh` が付けます。それより前に作ったボリュームでは、一度だけ次を実行してください
+    ```bash
+    docker compose up -d db && docker compose exec db /docker-entrypoint-initdb.d/grant-test-databases.sh
+    ```
 - backend: ruff の検出ルールは `backend/pyproject.toml` で設定しています
 - frontend: `npm run check` で ESLint（typescript-eslint の `strictTypeChecked` / `stylisticTypeChecked`）、Prettier、`tsc` の型チェックを実行します
 - `develop` / `main` への push と PR では、GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを実行します
