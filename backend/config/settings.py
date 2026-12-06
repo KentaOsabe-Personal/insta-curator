@@ -89,10 +89,12 @@ IG_HTTP_TIMEOUT_SECONDS = 15.0
 # キャプションからの場所の抽出（Anthropic API）。キーが空のときはダミーの抽出（デモモード）で動く。
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 CAPTION_EXTRACTION_MODEL = "claude-haiku-5-5"
-# 抽出の API は 1 回で最大 10 件を同期で抽出するので、1 件が長く止まらないよう短めにする。
-# SDK は 429・5xx・タイムアウトを自動でやり直す。それでも失敗したら、その投稿は未抽出に戻す。
+# 抽出の API は 1 回で最大 10 件を同期で抽出する。全件がタイムアウトしても、抽出中の行が拾い直される
+# 10 分（caption_extractions.STALE_AFTER）より前に終わるようにする。SDK の自動のやり直しは
+# 429 の retry-after で最大 60 秒待つことがあり上限が読めないので使わず、失敗した投稿は未抽出に戻して
+# 次の機会にやり直す。
 CAPTION_EXTRACTION_TIMEOUT_SECONDS = 30.0
-CAPTION_EXTRACTION_MAX_RETRIES = 1
+CAPTION_EXTRACTION_MAX_RETRIES = 0
 
 # 保存した投稿の画像の保存先。Docker では名前付きボリュームに置き、コンテナを作り直しても残す。
 SAVED_IMAGES_DIR = Path(os.environ.get("SAVED_IMAGES_DIR", "").strip() or BASE_DIR / "saved-images")

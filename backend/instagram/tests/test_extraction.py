@@ -1,8 +1,10 @@
 import json
 
 import httpx2
+from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 
+from instagram.caption_extractions import BATCH_SIZE, STALE_AFTER
 from instagram.extraction import (
     ClaudeExtractor,
     ExtractionFailedError,
@@ -210,3 +212,11 @@ class BuildExtractorTests(SimpleTestCase):
     @override_settings(ANTHROPIC_API_KEY="")
     def test_uses_fake_when_key_is_empty(self):
         self.assertIsInstance(build_extractor(), FakeExtractor)
+
+    # テストケース: 1 回の抽出の API で、全件がタイムアウトする
+    # 期待値: 抽出中の行が別のリクエストに拾い直される（STALE_AFTER）より前に終わる（二重に抽出しない）
+    def test_worst_case_batch_finishes_before_claims_go_stale(self):
+        attempts = settings.CAPTION_EXTRACTION_MAX_RETRIES + 1
+        worst_seconds = settings.CAPTION_EXTRACTION_TIMEOUT_SECONDS * attempts * BATCH_SIZE
+
+        self.assertLess(worst_seconds, STALE_AFTER.total_seconds())
