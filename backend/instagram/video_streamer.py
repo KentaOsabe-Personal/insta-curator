@@ -83,7 +83,10 @@ class HttpVideoStreamer:
             timeout=self._timeout, transport=self._transport, follow_redirects=True
         )
         try:
-            headers = {"Range": range_header} if range_header else {}
+            # 圧縮されると、転送する Content-Length と展開した本文の長さが食い違うため、圧縮させない。
+            headers = {"Accept-Encoding": "identity"}
+            if range_header:
+                headers["Range"] = range_header
             response = client.send(client.build_request("GET", url, headers=headers), stream=True)
         except httpx.HTTPError:
             client.close()

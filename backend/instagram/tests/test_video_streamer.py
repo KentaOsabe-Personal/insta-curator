@@ -20,7 +20,8 @@ def _read(stream) -> bytes:
 
 class HttpVideoStreamerTests(SimpleTestCase):
     # テストケース: Range 付きで開くと、CDN が別ドメインへリダイレクトしてから 206 を返す
-    # 期待値: リダイレクトをたどり、Range を転送し、Referer は送らない。206 と動画のヘッダー、本文を返す
+    # 期待値: リダイレクトをたどり、Range を転送し、Referer は送らず圧縮もさせない。
+    #         206 と動画のヘッダー、本文を返す
     def test_follows_redirect_and_forwards_range(self):
         requests: list[httpx.Request] = []
 
@@ -59,6 +60,7 @@ class HttpVideoStreamerTests(SimpleTestCase):
         for request in requests:
             self.assertEqual(request.headers.get("Range"), "bytes=0-1")
             self.assertNotIn("Referer", request.headers)
+            self.assertEqual(request.headers.get("Accept-Encoding"), "identity")
 
     # テストケース: Range なしで開く
     # 期待値: Range を付けずに取り、200 をそのまま返す
