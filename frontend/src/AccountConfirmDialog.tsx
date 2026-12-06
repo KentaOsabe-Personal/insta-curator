@@ -131,7 +131,7 @@ export default function AccountConfirmDialog({ lookup, tabName, onRegister, onCl
         )}
 
         {registerError && (
-          <p role="alert" className="text-sm break-words text-danger">
+          <p role="alert" className="text-sm wrap-anywhere text-danger">
             {registerError}
           </p>
         )}

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import CardMedia from './CardMedia'
+import CardPlaces from './CardPlaces'
 import { formatRelativeTime } from './formatters'
 import { SAVED_STATUS_LABEL } from './savedDto'
 import type { SavedPatch, SavedPost, SavedStatus } from './savedDto'
@@ -69,13 +70,15 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
 
         {post.caption ? (
           <p
-            className={`text-sm break-words whitespace-pre-wrap ${expanded ? '' : 'line-clamp-4'}`}
+            className={`text-sm wrap-anywhere whitespace-pre-wrap ${expanded ? '' : 'line-clamp-4'}`}
           >
             {post.caption}
           </p>
         ) : (
           <p className="text-sm text-muted">（キャプションなし）</p>
         )}
+
+        <CardPlaces extraction={post.extraction} />
 
         <div className="flex items-center justify-between text-xs">
           {longCaption ? (
@@ -198,7 +201,7 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
           )}
 
           {error && (
-            <p role="alert" className="text-xs break-words text-danger">
+            <p role="alert" className="text-xs wrap-anywhere text-danger">
               {error}
             </p>
           )}

@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { hasPendingExtraction, withExtraction } from './extractions'
 import { isAbortError } from './httpClient'
 import { deleteSaved, listSaved, updateSaved } from './savedApi'
 import SavedCard from './SavedCard'
+import SearchBox, { SearchSummary } from './SearchBox'
 import { SAVED_STATUS_LABEL } from './savedDto'
 import type { SavedPatch, SavedPost } from './savedDto'
 import { keepsInSavedList } from './savedPosts'
@@ -13,6 +15,8 @@ type Props = {
   tabs: Tab[]
   /** 左の欄の先頭に出すもの（取得の進み具合など）。 */
   sidebarHeader: ReactNode
+  /** 抽出が進むたびに増える。変わったら、表示中のカードの抽出結果を読み込み直す。 */
+  extractionVersion: number
 }
 
 function errorMessage(error: unknown): string {
@@ -26,20 +30,24 @@ const STATUS_FILTERS: { value: SavedStatusFilter; label: string }[] = [
 ]
 
 /**
- * 保存一覧。開くたびに作り直し、絞り込みは「すべてのタブ」「気になる」から始める。
+ * 保存一覧。開くたびに作り直し、絞り込みは「すべてのタブ」「気になる」、検索語なしから始める。
  * 左の欄（絞り込み）と右の一覧の 2 つを、親のグリッドにそのまま並べる。
  */
-export default function SavedPage({ tabs, sidebarHeader }: Props) {
+export default function SavedPage({ tabs, sidebarHeader, extractionVersion }: Props) {
   const [tabId, setTabId] = useState<number | null>(null)
   const [status, setStatus] = useState<SavedStatusFilter>('want')
+  const [query, setQuery] = useState('')
   const [savedPosts, setSavedPosts] = useState<SavedPost[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // 開いた時点の版は、一覧の読み込みに含まれているので読み込み直さない。
+  const handledExtractionVersionRef = useRef(extractionVersion)
+  const savedPostsRef = useRef<SavedPost[]>([])
 
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true)
-    listSaved({ tabId, status }, controller.signal)
+    listSaved({ tabId, status, query }, controller.signal)
       .then((loaded) => {
         setSavedPosts(loaded)
         setError('')
@@ -55,7 +63,37 @@ export default function SavedPage({ tabs, sidebarHeader }: Props) {
         }
       })
     return () => controller.abort()
-  }, [tabId, status])
+  }, [tabId, status, query])
+
+  useEffect(() => {
+    savedPostsRef.current = savedPosts
+  }, [savedPosts])
+
+  // 抽出が進んだら、表示中のカードの抽出結果だけを読み込み直す（書きかけのメモなどはそのまま）。
+  useEffect(() => {
+    if (extractionVersion === handledExtractionVersionRef.current) {
+      return
+    }
+    handledExtractionVersionRef.current = extractionVersion
+    if (!hasPendingExtraction(savedPostsRef.current.map((saved) => saved.post))) {
+      return
+    }
+    const controller = new AbortController()
+    listSaved({ tabId, status, query }, controller.signal)
+      .then((loaded) => {
+        const fresh = new Map(loaded.map((saved) => [saved.post.mediaId, saved.post.extraction]))
+        setSavedPosts((current) =>
+          current.map((saved) => {
+            const post = withExtraction(saved.post, fresh)
+            return post === saved.post ? saved : { ...saved, post }
+          }),
+        )
+      })
+      .catch(() => {
+        // 読み込み直せなくても、次に抽出が進んだときにまた読み込む。
+      })
+    return () => controller.abort()
+  }, [extractionVersion, tabId, status, query])
 
   const handleUpdate = async (saved: SavedPost, patch: SavedPatch) => {
     const updated = await updateSaved(saved.id, patch)
@@ -99,6 +137,11 @@ export default function SavedPage({ tabs, sidebarHeader }: Props) {
           <span className="ml-2 text-sm font-normal text-muted">{savedPosts.length}件</span>
         </h2>
 
+        <div className="mb-4 space-y-2">
+          <SearchBox key={query} query={query} onSearch={(value) => setQuery(value.trim())} />
+          <SearchSummary query={query} noun="保存" onClear={() => setQuery('')} />
+        </div>
+
         {error && (
           <p role="alert" className="mb-4 rounded-md bg-danger-soft p-3 text-sm text-danger">
             保存一覧を読み込めませんでした: {error}
@@ -111,12 +154,14 @@ export default function SavedPage({ tabs, sidebarHeader }: Props) {
           </p>
         ) : savedPosts.length === 0 ? (
           <p className="rounded-xl border border-dashed border-line p-8 text-center text-sm text-muted">
-            {status === 'all' && tabId === null
-              ? 'まだ保存した投稿がありません。投稿一覧のカードの ☆ を押すと、ここに保存されます。'
-              : '条件に合う保存はありません。'}
+            {query
+              ? `「${query}」に当たる保存はありません。`
+              : status === 'all' && tabId === null
+                ? 'まだ保存した投稿がありません。投稿一覧のカードの ☆ を押すと、ここに保存されます。'
+                : '条件に合う保存はありません。'}
           </p>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {savedPosts.map((saved) => (
               <li key={saved.id}>
                 <SavedCard

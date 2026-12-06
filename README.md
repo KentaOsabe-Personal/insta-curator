@@ -28,10 +28,21 @@ Instagram で自分が選んだアカウントの投稿だけを集めて、一�
 - 表示中のタブの投稿を新しい順に一覧表示し、アカウントで絞り込めます
   - キャプションをキーワードで検索できます。キャプション中の `#ハッシュタグ` をクリックすると、そのタグで検索します
   - 60件ずつ表示し、「もっと見る」で続きを読み込みます
+  - 動画（カルーセルの中の動画も）は ▶ をタップすると、カードの中で再生します。同時に鳴るのは 1 本だけで、カルーセルで別の画像に移ると止まります
+    - 動画はバックエンドが Instagram の CDN から中継します（ブラウザから CDN を直接読むと、CDN のリダイレクトで iOS Safari などが読み込みを止めるため）。ngrok 経由で見るときは、動画の通信もトンネルを通ります
+    - Instagram が動画の URL を返さなかった投稿（ダウンロード設定や著作権チェック）や、URL の期限（取得からおよそ 4.4 日）が切れた動画は再生できません。「Instagram で見る」から開いてください
   - 前回そのタブを開いたあとに投稿されたものに「NEW」を付けます（既読の記録はブラウザごとで、端末間では共有しません）
+- キャプションからの **場所** の **抽出**
+  - 取得のあとに、画面が未抽出の投稿を新しい順に少しずつ抽出します。投稿一覧と保存一覧のカードに「📍 店名（エリア）・ジャンル」を出します。キャプションの本文に書かれた店や施設だけを出し、ハッシュタグやユーザー名からの推測はしません
+  - 店名のある場所は「店名（エリア）」の部分がリンクになり、押すと店名とエリアで検索した Google マップを別タブ（スマホでは Google マップのアプリ）で開きます。検索語からは読み仮名の括弧書き（例：「炎縁（ひのえん）」の「（ひのえん）」）を外します。店名とエリアが Google に送られるのは、リンクを押したときだけです
+  - 抽出が済むまでは「場所を読み取り中…」、場所がない投稿には何も出さず、モデルが応答を拒否した投稿には「場所を読み取れませんでした」と出します
+  - 抽出は投稿ごとに一度だけです。アカウントを削除して登録し直しても、キャプションが編集されても抽出し直しません。通信エラーなどの一時的な失敗だけ、次の機会にやり直します
+  - 抽出には Anthropic API（Claude Haiku 5.5）を使います。送るのは **キャプションとアカウントのユーザー名だけ**です（メモやタブ名は送りません。[ADR 0001](docs/adr/0001-send-captions-to-external-llm.md)）
+  - `ANTHROPIC_API_KEY` が空のときは **デモモード**で、外部に何も送らず、ユーザー名から作ったダミーの場所を 1 件返します
 - 気になった投稿の **保存**
   - 投稿一覧のカードの ☆ で保存し、★ で解除します（メモを書いた保存を解除するときだけ確認します）。同じ投稿は、どのタブで見ても 1 つの保存です
   - 保存すると、画像（カルーセルは子メディアも全部、動画はサムネイル）をサーバーにダウンロードしておきます。画像 URL の期限（取得からおよそ 4.4 日）が切れても見返せます。保存した時点で期限が切れていた画像は、プレースホルダーになります
+  - 動画の本体はダウンロードしません。保存一覧でも再生はできますが、元の投稿の動画を中継するため、URL の期限が切れたり取得対象から外れたりすると再生できなくなります
   - タブバーの右端の「★ 保存済み」から **保存一覧** を開きます。保存した順（新しい順）に並び、保存したときのタブと状態（**気になる** / **済み** / すべて。最初は「気になる」）で絞り込めます
   - 保存一覧では、メモ（200 文字まで）の編集、状態の切り替え、解除（いつも確認します）ができます
   - アカウントを削除したり、どのタブからも外したりしても、保存は残ります（「取得対象から外れた投稿」と表示します）。登録し直して同じ投稿を取得すると、保存がその投稿に結び付き直ります
@@ -84,6 +95,52 @@ IG_ACCESS_TOKEN=EAAG...
 - 2026年9月以降、ダウンロード設定や著作権チェックの影響で `media_url`（画像）が返らない投稿があります。その場合はプレースホルダーを表示し、「Instagram で見る」リンクから元の投稿を開けます。
 - 長期トークンの有効期限は約60日です。期限まで7日以内になるか、期限が切れると、画面上部にトークンの更新を促す警告が出ます（起動時に `debug_token` で確認します）。
 
+## Anthropic API の準備（場所を抽出する場合）
+
+1. [Claude Console](https://platform.claude.com/) で API キーを作る。費用の上限は、ワークスペースの利用上限（spend limit）で設定する
+2. `.env` に設定して再起動する（キーはバックエンドのコンテナにだけ渡ります）
+
+```dotenv
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+注意点:
+
+- 呼び出しごとに、使ったトークン数をバックエンドのログに出します（`docker compose logs backend` で「場所を抽出しました」の行）。1 投稿あたりの費用の目安は約 $0.0004 です。
+- 費用の上限はアプリでは設けません。Claude Console のワークスペースの利用上限（spend limit）を、必ず設定してください。特に、下の `--all` でのやり直しは、抽出したすべての投稿の分の費用がかかります。
+- 抽出は投稿ごとに一度だけなので、キーを設定する前にデモモードで抽出した投稿は、ダミーの場所のまま残ります。下の「抽出のやり直し」で、本物の抽出にやり直せます。
+- API のエラーやタイムアウトで抽出できなかった投稿は未抽出に戻り、次の取得のあとにやり直します。
+
+### 抽出のやり直し
+
+抽出の項目やプロンプトを変えたとき、またはデモモードのあとでキーを設定したときは、management command で抽出をやり直します（画面には再抽出のボタンはありません）。対象の抽出結果を消してから、同期で抽出し直し、作り直した件数と失敗した件数を表示します。
+
+キーを設定したあと、デモモードのダミーの結果をやり直す手順:
+
+1. `.env` に `ANTHROPIC_API_KEY` を設定し、バックエンドを起動し直してキーを読み込ませる
+
+```bash
+docker compose up -d backend
+```
+
+2. ダミーの結果（モデル名 `fake`）だけをやり直す。終わったら、最初の行が `抽出に使うモデル: claude-haiku-5-5` になっていることを確かめる（`fake` と出たら、キーが読み込まれておらず、ダミーのまま作り直されています。`.env` を直して 1 からやり直してください）
+
+```bash
+docker compose run --rm backend python manage.py reextract_captions --model fake
+```
+
+対象は、次の 3 つから 1 つを選びます。
+
+| 指定                               | やり直す対象                                                 |
+| ---------------------------------- | ------------------------------------------------------------ |
+| `--model <モデル名>`               | 指定したモデルの結果（ダミーの結果は `fake`）                |
+| `--prompt-version-below <バージョン>` | 指定したプロンプトのバージョンより古い結果（プロンプトを変えたあと） |
+| `--all`                            | すべての結果（費用が最もかかります）                         |
+
+- 抽出中（画面からの抽出が処理中）の投稿は対象にしません。
+- やり直しで一時的な失敗が起きた投稿は未抽出に戻り、画面からの抽出で再び対象になります。
+- アカウントを削除していて元の投稿も保存もない投稿は、結果を消すだけです。アカウントを登録し直して取得すると、画面からの抽出で対象になります。
+
 ## API
 
 | Method | Path                       | 説明                                                       |
@@ -101,8 +158,10 @@ IG_ACCESS_TOKEN=EAAG...
 | DELETE | `/api/accounts/{id}`       | 削除（取得済み投稿も削除）                                 |
 | POST   | `/api/accounts/{id}/fetch` | 1アカウントを取得                                          |
 | POST   | `/api/fetch`               | 有効な全アカウントを取得 `{ force, tabId? }`（false は間隔制限あり） |
-| GET    | `/api/posts?tab=&account=&q=&before=&limit=` | 投稿一覧（新しい順、1回最大200件）。`q` はキャプションの部分一致。`{ posts, nextCursor }` を返し、続きは `before=<nextCursor>` で取得（最後のページは `nextCursor: null`）。各投稿の `saved` は未保存なら `null`、保存済みなら `{ id, hasMemo }` |
-| GET    | `/api/saved?tab=&status=`  | 保存一覧（保存した順、ページ分けなし）。`tab` は保存したときのタブ、`status` は `want`（気になる）/ `done`（済み） |
+| POST   | `/api/extractions/run`     | 未抽出の投稿を新しい順に最大 10 件抽出し、`{ extracted, remaining }` を返す。`extracted` は今回抽出を終えた（成功か refusal になった）件数、`remaining` は残りの未抽出の件数。一度抽出を終えた投稿は二度と対象にしない。画面は `remaining` が 0 か `extracted` が 0 になるまで繰り返し呼ぶ |
+| GET    | `/api/posts?tab=&account=&q=&before=&limit=` | 投稿一覧（新しい順、1回最大200件）。`q` はキャプション、または抽出した場所の名前・エリア・ジャンルの部分一致（複数の場所が当たっても重複しない）。`{ posts, nextCursor }` を返し、続きは `before=<nextCursor>` で取得（最後のページは `nextCursor: null`）。各投稿の `saved` は未保存なら `null`、保存済みなら `{ id, hasMemo }`。投稿と子メディアの `videoUrl` は動画を中継する API のパス（動画でない・動画の URL がないときは空文字）。各投稿の `extraction` は `{ status, places }`（`status` は `pending`（未抽出・抽出中）/ `ok` / `refused`、`places` は `{ name, area, category }` をキャプションに出てくる順に。分からない項目は `null`） |
+| GET    | `/api/posts/{id}/videos/{mediaId}` | 投稿（または子メディア）の動画を CDN から中継する。`Range` をそのまま渡し、206 を返す。動画がないときは 404、CDN から取れないとき（期限切れなど）は 502 |
+| GET    | `/api/saved?tab=&status=&q=` | 保存一覧（保存した順、ページ分けなし）。`tab` は保存したときのタブ、`status` は `want`（気になる）/ `done`（済み）。`q` は投稿一覧と同じ検索語で、キャプションは元の投稿が残っていればその投稿の、消えていればスナップショットのものに当たる。`post.extraction` は投稿一覧と同じ形 |
 | POST   | `/api/saved`               | 保存 `{ postId, tabId }`。画像をダウンロードしてから 201 を返す。投稿・タブが見つからない、保存済みのときは 400 |
 | PATCH  | `/api/saved/{id}`          | 更新 `{ memo?, status? }`（メモは 200 文字まで）                 |
 | DELETE | `/api/saved/{id}`          | 保存の解除（ダウンロードした画像も消す）                   |
@@ -111,13 +170,18 @@ IG_ACCESS_TOKEN=EAAG...
 ## テスト・チェック
 
 ```bash
-docker compose run --rm --no-deps backend sh -c "DJANGO_SETTINGS_MODULE=config.test_settings python manage.py test && ruff check . && ruff format --check ."
+docker compose run --rm backend sh -c "DJANGO_SETTINGS_MODULE=config.test_settings python manage.py test --noinput && ruff check . && ruff format --check ."
 ```
 
 ```bash
 docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 ```
 
+- backend: テストは本番と同じ MySQL（`db` のコンテナ）で動きます。コマンドが `db` を起動し、開発用 DB（`insta_curator`）とは別のテスト用 DB（`test_insta_curator`）を作って、終わったら消します
+  - テスト用 DB を作る権限は、MySQL のボリュームを初めて作るときに `db/init/grant-test-databases.sh` が付けます。それより前に作ったボリュームでは、一度だけ次を実行してください
+    ```bash
+    docker compose up -d db && docker compose exec db /docker-entrypoint-initdb.d/grant-test-databases.sh
+    ```
 - backend: ruff の検出ルールは `backend/pyproject.toml` で設定しています
 - frontend: `npm run check` で ESLint（typescript-eslint の `strictTypeChecked` / `stylisticTypeChecked`）、Prettier、`tsc` の型チェックを実行します
 - `develop` / `main` への push と PR では、GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを実行します
@@ -127,6 +191,10 @@ docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 - `backend/instagram/gateway.py`: Graph API との境界。アクセストークンや httpx の例外を外に出しません。トークン未設定時は `FakeGateway` を使います。
 - `backend/instagram/services.py`: 取得のユースケース（`media_id` で upsert、間隔制限によるスキップ、保存の結び付け直し）
 - `backend/instagram/saved_posts.py` / `image_downloader.py`: 保存のユースケースと、保存した投稿の画像のダウンロード（Docker では名前付きボリューム `saved_images` に置きます）
+- `backend/instagram/extraction.py`: LLM との境界。キャプションとユーザー名だけを受け取り、場所の一覧か refusal を返します。`ClaudeExtractor` は structured outputs で応答を JSON に縛り、API キーや SDK の例外を外に出しません。キーがないときは `FakeExtractor`（デモモード）を使います
+- `backend/instagram/caption_extractions.py`: 抽出のユースケース（`media_id` ごとの確保による二重実行の防止、10 分を過ぎた抽出中の拾い直し、一時的な失敗を未抽出に戻す、やり直し）
+- `backend/instagram/management/commands/reextract_captions.py`: 抽出をやり直す management command
+- `backend/instagram/video_streamer.py`: 動画の中継。中継する URL は DB に取得済みの値だけを使い、クライアントから受け取りません
 - `frontend/src/*Api.ts` / `*Dto.ts` / `fetchState.ts`: HTTP 通信、レスポンスの実行時検証、取得状態の純粋な状態遷移
 
 ## 開発計画

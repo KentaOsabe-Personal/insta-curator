@@ -1,4 +1,8 @@
 Django==6.0.7
 djangorestframework==3.17.1
+anthropic==2.17.0
+# anthropic の依存だが、抽出の境界とそのテストで直接使うので固定する。
+httpx2==2.18.0
+pydantic==2.14.4
 httpx==0.28.1
 mysqlclient==2.2.7

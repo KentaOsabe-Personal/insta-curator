@@ -3,13 +3,15 @@ from datetime import UTC, datetime, timedelta
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, Q, QuerySet
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .caption_extractions import extractions_by_media_id, place_matches, run_extractions
+from .extraction import build_extractor
 from .gateway import AccountNotFoundError, InstagramGatewayError, build_gateway
 from .image_downloader import build_image_downloader
 from .models import Post, SavedPost, Tab, TrackedAccount
@@ -28,6 +30,7 @@ from .serializers import (
     serialize_token_status,
 )
 from .services import fetch_account, fetch_active_accounts, lookup_account
+from .video_streamer import VideoStreamError, build_video_streamer
 
 _MAX_POST_LIMIT = 200
 _MAX_QUERY_LENGTH = 100
@@ -44,6 +47,11 @@ def _read_id_param(request: Request, name: str) -> int | None:
     if not value.isdigit():
         raise InvalidQueryParam(f"{name} は数値で指定してください。")
     return int(value)
+
+
+def _read_query(request: Request) -> str:
+    """検索語。前後の空白を除き、長すぎる分は切り捨てる。空なら絞り込まない。"""
+    return request.query_params.get("q", "").strip()[:_MAX_QUERY_LENGTH]
 
 
 def _bad_request(message: str) -> Response:
@@ -239,9 +247,9 @@ class PostListView(APIView):
         if account_id is not None:
             posts = posts.filter(account_id=account_id)
 
-        query = request.query_params.get("q", "").strip()[:_MAX_QUERY_LENGTH]
+        query = _read_query(request)
         if query:
-            posts = posts.filter(caption__icontains=query)
+            posts = posts.filter(Q(caption__icontains=query) | place_matches(query))
 
         before = request.query_params.get("before")
         if before:
@@ -263,14 +271,55 @@ class PostListView(APIView):
         page = page[:limit]
         return Response(
             {
-                "posts": PostSerializer(page, many=True).data,
+                "posts": PostSerializer(
+                    page,
+                    many=True,
+                    context={
+                        "extractions": extractions_by_media_id(post.media_id for post in page)
+                    },
+                ).data,
                 "nextCursor": _encode_cursor(page[-1]) if has_more else None,
             }
         )
 
 
+class PostVideoView(APIView):
+    def get(self, request: Request, pk: int, media_id: str) -> HttpResponse:
+        """投稿（またはその子メディア）の動画を CDN から中継する。Range はそのまま CDN に渡す。"""
+        post = get_object_or_404(Post, pk=pk)
+        url = post.video_source_url(media_id)
+        if not url:
+            raise Http404
+        try:
+            stream = build_video_streamer().open(url, request.headers.get("Range"))
+        except VideoStreamError:
+            return Response(
+                {"detail": "動画を取得できませんでした。取得し直すか、Instagram で見てください。"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        response = StreamingHttpResponse(stream.body, status=stream.status)
+        for name, value in stream.headers.items():
+            response[name] = value
+        # 同じオリジンから返すため、直接開いてもスクリプトが動かないようにする。
+        response["Content-Security-Policy"] = "default-src 'none'; media-src 'self'; sandbox"
+        return response
+
+
+class ExtractionRunView(APIView):
+    def post(self, request: Request) -> Response:
+        """未抽出の投稿を新しい順に少しずつ抽出する。画面は取得のあとに、これを繰り返し呼ぶ。"""
+        result = run_extractions(build_extractor())
+        return Response({"extracted": result.extracted, "remaining": result.remaining})
+
+
 def _saved_queryset() -> QuerySet[SavedPost]:
     return SavedPost.objects.select_related("post__account")
+
+
+def _serialize_one_saved_post(saved: SavedPost) -> dict:
+    return serialize_saved_post(
+        saved, extractions_by_media_id([saved.media_id]).get(saved.media_id)
+    )
 
 
 def _get_saved_or_error(pk: str) -> SavedPost | Response:
@@ -282,7 +331,7 @@ def _get_saved_or_error(pk: str) -> SavedPost | Response:
 
 class SavedListCreateView(APIView):
     def get(self, request: Request) -> Response:
-        """保存の一覧。保存した順（新しい順）で、ページ分けはしない。"""
+        """保存の一覧。保存した順（新しい順）で、ページ分けはしない。タブ・状態・検索語で絞り込める。"""
         try:
             tab_id = _read_id_param(request, "tab")
         except InvalidQueryParam as error:
@@ -295,8 +344,19 @@ class SavedListCreateView(APIView):
             if status_param not in SavedPost.Status.values:
                 return _bad_request("status は want か done で指定してください。")
             saved_posts = saved_posts.filter(status=status_param)
+        query = _read_query(request)
+        if query:
+            # キャプションは、カードに表示しているもの（元の投稿が残っていればその投稿の、
+            # 消えていればスナップショットの）を対象にする。
+            saved_posts = saved_posts.filter(
+                Q(post__isnull=False, post__caption__icontains=query)
+                | Q(post__isnull=True, caption__icontains=query)
+                | place_matches(query)
+            )
+        saved_posts = list(saved_posts.order_by("-saved_at", "-id"))
+        extractions = extractions_by_media_id(saved.media_id for saved in saved_posts)
         return Response(
-            [serialize_saved_post(saved) for saved in saved_posts.order_by("-saved_at", "-id")]
+            [serialize_saved_post(saved, extractions.get(saved.media_id)) for saved in saved_posts]
         )
 
     def post(self, request: Request) -> Response:
@@ -312,7 +372,7 @@ class SavedListCreateView(APIView):
         except SaveError as error:
             return _bad_request(error.message)
         return Response(
-            serialize_saved_post(_saved_queryset().get(pk=saved.pk)),
+            _serialize_one_saved_post(_saved_queryset().get(pk=saved.pk)),
             status=status.HTTP_201_CREATED,
         )
 
@@ -328,7 +388,7 @@ class SavedDetailView(APIView):
         for field, value in input_serializer.validated_data.items():
             setattr(saved, field, value)
         saved.save()
-        return Response(serialize_saved_post(saved))
+        return Response(_serialize_one_saved_post(saved))
 
     def delete(self, request: Request, pk: str) -> Response:
         """保存を解除する。"""

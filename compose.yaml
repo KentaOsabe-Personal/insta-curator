@@ -49,6 +49,8 @@ services:
       IG_GRAPH_API_VERSION: ${IG_GRAPH_API_VERSION:-v27.0}
       IG_MEDIA_LIMIT: ${IG_MEDIA_LIMIT:-12}
       IG_MIN_FETCH_INTERVAL_MINUTES: ${IG_MIN_FETCH_INTERVAL_MINUTES:-30}
+      # 場所の抽出に使う。バックエンドにだけ渡す。空のときはダミーの抽出（デモモード）で動く。
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       SAVED_IMAGES_DIR: /data/saved-images
     depends_on:
       db:
@@ -65,6 +67,8 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_password}
     volumes:
       - mysql_data:/var/lib/mysql
+      # 初回の初期化（ボリュームが空のとき）だけ実行される。テスト用 DB を作る権限を付ける。
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD}"]
       interval: 5s

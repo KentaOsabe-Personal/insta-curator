@@ -16,12 +16,14 @@ Instagram で自分が選んだアカウントの投稿だけを集めて見る�
 変更後は、触った側のチェックを実行する。
 
 ```bash
-docker compose run --rm --no-deps backend sh -c "DJANGO_SETTINGS_MODULE=config.test_settings python manage.py test && ruff check . && ruff format --check ."
+docker compose run --rm backend sh -c "DJANGO_SETTINGS_MODULE=config.test_settings python manage.py test --noinput && ruff check . && ruff format --check ."
 ```
 
 ```bash
 docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 ```
+
+バックエンドのテストは MySQL（`db` のコンテナ）の上で動く。テスト用 DB を作れないと言われたら、README の「テスト・チェック」にある権限の付け方を見る。
 
 PR では GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを実行する。
 

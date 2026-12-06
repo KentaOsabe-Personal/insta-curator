@@ -9,6 +9,7 @@ const validContent = {
   mediaType: 'CAROUSEL_ALBUM',
   mediaUrl: '/api/saved/3/images/cover',
   thumbnailUrl: '',
+  videoUrl: '',
   postedAt: '2026-12-05T09:00:00+09:00',
   children: [
     {
@@ -16,8 +17,13 @@ const validContent = {
       mediaType: 'IMAGE',
       mediaUrl: '/api/saved/3/images/child-0',
       thumbnailUrl: '',
+      videoUrl: '',
     },
   ],
+  extraction: {
+    status: 'ok',
+    places: [{ name: '煮干し屋', area: '恵比寿', category: 'ラーメン' }],
+  },
 }
 
 const validSaved = {
@@ -57,6 +63,7 @@ describe('parseSavedPost', () => {
       withoutPost,
       { ...validSaved, post: { ...validContent, caption: null } },
       { ...validSaved, post: { ...validContent, children: {} } },
+      { ...validSaved, post: { ...validContent, extraction: null } },
     ]) {
       expect(() => parseSavedPost(invalid)).toThrow(DtoError)
     }

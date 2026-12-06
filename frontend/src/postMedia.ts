@@ -8,6 +8,8 @@ import type { PostContent } from './postsDto'
 export type CardImage = {
   key: string
   imageUrl: string
+  /** タップで再生する動画の URL。動画でないときや、動画の URL が取れていないときは空文字。 */
+  videoUrl: string
   /** 子メディアが動画のときに付ける「動画」ラベル。投稿そのものの動画は右上のラベルで示す。 */
   showVideoLabel: boolean
 }
@@ -31,6 +33,7 @@ export function postMediaView(post: PostContent): PostMediaView {
   const childImages = post.children.map((child): CardImage => ({
     key: child.mediaId,
     imageUrl: previewImageUrl(child),
+    videoUrl: child.videoUrl,
     showVideoLabel: child.mediaType === 'VIDEO',
   }))
   if (childImages.length >= 2) {
@@ -45,7 +48,12 @@ export function postMediaView(post: PostContent): PostMediaView {
   // 子メディアがない投稿（カルーセル以外や、子メディアが取れていない投稿）は今までどおり。
   return {
     kind: 'single',
-    image: { key: post.mediaId, imageUrl: previewImageUrl(post), showVideoLabel: false },
+    image: {
+      key: post.mediaId,
+      imageUrl: previewImageUrl(post),
+      videoUrl: post.videoUrl,
+      showVideoLabel: false,
+    },
     badge,
   }
 }
