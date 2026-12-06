@@ -216,7 +216,6 @@ def serialize_extraction(extraction: CaptionExtraction | None) -> dict:
                 "name": place.name,
                 "area": place.area,
                 "category": place.category,
-                "confidence": place.confidence,
             }
             for place in extraction.places.all()
         ],

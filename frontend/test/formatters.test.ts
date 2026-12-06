@@ -69,7 +69,6 @@ describe('describePlace', () => {
     name: null,
     area: null,
     category: null,
-    confidence: 'high',
     ...fields,
   })
 

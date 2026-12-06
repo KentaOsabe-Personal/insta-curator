@@ -19,12 +19,10 @@ class PlaceSearchTests(ExtractionApiTestCase):
         self._create_post("one", caption="週末のおでかけ", day=3)
         self.extractor.outcomes = {
             "今日のハシゴ酒 中華そばで締め": (
-                Place(name="麺屋A", area="新潟市中央区", category="ラーメン", confidence="high"),
-                Place(name="中華そばB", area="新潟市中央区", category="ラーメン", confidence="low"),
+                Place(name="麺屋A", area="新潟市中央区", category="ラーメン"),
+                Place(name="中華そばB", area="新潟市中央区", category="ラーメン"),
             ),
-            "週末のおでかけ": (
-                Place(name="珈琲店C", area="恵比寿", category="カフェ", confidence="high"),
-            ),
+            "週末のおでかけ": (Place(name="珈琲店C", area="恵比寿", category="カフェ"),),
         }
         self._run()
         self._create_post("pending", caption="ラーメン食べたい 恵比寿", day=2)
@@ -54,12 +52,10 @@ class PlaceSearchTests(ExtractionApiTestCase):
         self.extractor.outcomes = {
             "旧メニューの紹介": (),
             "閉店した喫茶店": (
-                Place(name="喫茶D", area="新潟市中央区", category="喫茶店", confidence="high"),
-                Place(name="純喫茶E", area="新潟市中央区", category="喫茶店", confidence="low"),
+                Place(name="喫茶D", area="新潟市中央区", category="喫茶店"),
+                Place(name="純喫茶E", area="新潟市中央区", category="喫茶店"),
             ),
-            "週末のおでかけ": (
-                Place(name="珈琲店C", area="新潟市中央区", category="カフェ", confidence="high"),
-            ),
+            "週末のおでかけ": (Place(name="珈琲店C", area="新潟市中央区", category="カフェ"),),
         }
         for post in (edited, orphan, place):
             self._save(post)
