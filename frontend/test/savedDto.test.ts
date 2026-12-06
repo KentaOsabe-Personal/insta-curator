@@ -20,6 +20,10 @@ const validContent = {
       videoUrl: '',
     },
   ],
+  extraction: {
+    status: 'ok',
+    places: [{ name: '煮干し屋', area: '恵比寿', category: 'ラーメン', confidence: 'high' }],
+  },
 }
 
 const validSaved = {
@@ -59,6 +63,7 @@ describe('parseSavedPost', () => {
       withoutPost,
       { ...validSaved, post: { ...validContent, caption: null } },
       { ...validSaved, post: { ...validContent, children: {} } },
+      { ...validSaved, post: { ...validContent, extraction: null } },
     ]) {
       expect(() => parseSavedPost(invalid)).toThrow(DtoError)
     }

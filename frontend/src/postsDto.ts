@@ -6,6 +6,8 @@ import {
   readNumber,
   readString,
 } from './dtoGuards'
+import { parseExtraction } from './extractionsDto'
+import type { PlaceExtraction } from './extractionsDto'
 
 /** カルーセルに含まれる、1 枚ずつの画像または動画。URL がないときは空文字。 */
 export type ChildMedia = {
@@ -31,6 +33,8 @@ export type PostContent = {
   postedAt: string
   /** カルーセルの子メディア。カルーセル以外や、子メディアが取れていない投稿では空。 */
   children: ChildMedia[]
+  /** キャプションから抽出した場所。 */
+  extraction: PlaceExtraction
 }
 
 /** 投稿一覧のカードに付ける保存の印。メモがあれば、★ で解除するときに確認する。 */
@@ -84,6 +88,7 @@ export function parsePostContent(item: unknown): PostContent {
     videoUrl: readString(post, 'videoUrl'),
     postedAt: readString(post, 'postedAt'),
     children: asArray(post.children, 'children').map(parseChild),
+    extraction: parseExtraction(post.extraction),
   }
 }
 

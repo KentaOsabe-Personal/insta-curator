@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import CardMedia from './CardMedia'
+import CardPlaces from './CardPlaces'
 import { formatRelativeTime } from './formatters'
 import { SAVED_STATUS_LABEL } from './savedDto'
 import type { SavedPatch, SavedPost, SavedStatus } from './savedDto'
@@ -76,6 +77,8 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
         ) : (
           <p className="text-sm text-muted">（キャプションなし）</p>
         )}
+
+        <CardPlaces extraction={post.extraction} />
 
         <div className="flex items-center justify-between text-xs">
           {longCaption ? (

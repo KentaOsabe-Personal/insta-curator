@@ -117,3 +117,59 @@ class SavedPost(models.Model):
 
     def __str__(self) -> str:
         return f"saved:{self.username}:{self.media_id}"
+
+
+class CaptionExtraction(models.Model):
+    """投稿 1 件の、キャプションからの場所の抽出結果。
+
+    media_id で投稿・保存とつなぎ、FK にはしない。アカウントを削除しても消えず、
+    登録し直したときや、元の投稿が消えた保存からも参照できるようにするため。
+    行のない投稿が「未抽出」。抽出中のまま 10 分を過ぎた行も未抽出として扱う（caption_extractions.STALE_AFTER）。
+    """
+
+    class Status(models.TextChoices):
+        EXTRACTING = "extracting", "抽出中"
+        OK = "ok", "成功"
+        REFUSED = "refused", "読み取れなかった"
+
+    media_id = models.CharField(max_length=64, unique=True)
+    status = models.CharField(max_length=16, choices=Status.choices)
+    # やり直しの対象を選ぶのに使う。ダミーの結果は model で見分ける。
+    model = models.CharField(max_length=100)
+    prompt_version = models.PositiveIntegerField()
+    claimed_at = models.DateTimeField()
+    extracted_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self) -> str:
+        return f"extraction:{self.media_id}:{self.status}"
+
+
+class ExtractedPlace(models.Model):
+    """抽出した場所 1 件。分からない項目は null。"""
+
+    class Confidence(models.TextChoices):
+        HIGH = "high", "明記"
+        LOW = "low", "推測"
+
+    extraction = models.ForeignKey(
+        CaptionExtraction, on_delete=models.CASCADE, related_name="places"
+    )
+    # キャプションに出てくる順（0 始まり）
+    position = models.PositiveIntegerField()
+    # 分からない項目は、API の応答と同じく null で持つ。空文字は入れない（抽出のときに None にする）ので、
+    # 「空」の表し方が 2 つになることはない。
+    name = models.CharField(max_length=200, null=True, blank=True)  # noqa: DJ001
+    area = models.CharField(max_length=200, null=True, blank=True)  # noqa: DJ001
+    category = models.CharField(max_length=200, null=True, blank=True)  # noqa: DJ001
+    confidence = models.CharField(max_length=8, choices=Confidence.choices)
+
+    class Meta:
+        ordering = ["extraction", "position"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["extraction", "position"], name="unique_extracted_place_position"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"place:{self.extraction_id}:{self.position}"
