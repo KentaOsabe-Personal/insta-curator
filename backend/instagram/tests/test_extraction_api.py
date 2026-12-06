@@ -34,7 +34,7 @@ class _RecordingExtractor:
         return self.default_outcome(caption)
 
     def default_outcome(self, caption: str):
-        return (Place(name=caption, area="恵比寿", category="ラーメン", confidence="high"),)
+        return (Place(name=caption, area="恵比寿", category="ラーメン"),)
 
 
 class _NoImageDownloader:
@@ -242,7 +242,6 @@ class ExtractionTargetTests(ExtractionApiTestCase):
                         "name": "神田の老舗居酒屋",
                         "area": "恵比寿",
                         "category": "ラーメン",
-                        "confidence": "high",
                     }
                 ],
             },
@@ -283,8 +282,8 @@ class ExtractionInListsTests(ExtractionApiTestCase):
         self._create_post("refused", caption="拒否", day=2)
         self.extractor.outcomes = {
             "ハシゴ酒": (
-                Place(name="大衆酒場A", area="三軒茶屋", category="居酒屋", confidence="high"),
-                Place(name="立ち飲みB", area=None, category=None, confidence="low"),
+                Place(name="大衆酒場A", area="三軒茶屋", category="居酒屋"),
+                Place(name="立ち飲みB", area=None, category=None),
             ),
             "レシピ": (),
             "拒否": Refused(),
@@ -302,9 +301,8 @@ class ExtractionInListsTests(ExtractionApiTestCase):
                             "name": "大衆酒場A",
                             "area": "三軒茶屋",
                             "category": "居酒屋",
-                            "confidence": "high",
                         },
-                        {"name": "立ち飲みB", "area": None, "category": None, "confidence": "low"},
+                        {"name": "立ち飲みB", "area": None, "category": None},
                     ],
                 },
                 "none": {"status": "ok", "places": []},
@@ -355,8 +353,8 @@ class ExtractionInListsTests(ExtractionApiTestCase):
 class DemoModeTests(APITestCase):
     """API キーがないとき（デモモード）は、抽出器を差し替えなくてもダミーの場所が付く。"""
 
-    # テストケース: 抽出器を差し替えずに、ハッシュタグ付きの投稿を抽出する
-    # 期待値: ダミーの場所が 2 件付く（ユーザー名から作った店は明記、最初のタグの店は推測）
+    # テストケース: 抽出器を差し替えずに、投稿を抽出する
+    # 期待値: ユーザー名から作ったダミーの場所が 1 件付く（ハッシュタグからは場所を作らない）
     def test_fake_extractor_returns_dummy_places(self):
         account = TrackedAccount.objects.create(username="machi_chuka")
         account.tabs.add(Tab.objects.get(name="ご飯"))
@@ -379,9 +377,7 @@ class DemoModeTests(APITestCase):
                         "name": "machi_chuka のデモ店",
                         "area": "デモエリア",
                         "category": "デモ",
-                        "confidence": "high",
                     },
-                    {"name": "町中華", "area": None, "category": None, "confidence": "low"},
                 ],
             },
         )

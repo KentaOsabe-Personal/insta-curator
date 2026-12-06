@@ -18,7 +18,7 @@ class _ModelExtractor(_RecordingExtractor):
         self.label = label
 
     def default_outcome(self, caption: str):
-        return (Place(name=f"{self.label}:{caption}", area=None, category=None, confidence="high"),)
+        return (Place(name=f"{self.label}:{caption}", area=None, category=None),)
 
 
 class ReextractCommandTestCase(ExtractionApiTestCase):

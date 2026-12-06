@@ -66,9 +66,8 @@ class ClaudeExtractorTests(SimpleTestCase):
                         "name": "煮干し亭",
                         "area": "恵比寿",
                         "category": "ラーメン",
-                        "confidence": "high",
                     },
-                    {"name": None, "area": "中目黒", "category": None, "confidence": "low"},
+                    {"name": None, "area": "中目黒", "category": None},
                 ]
             )
 
@@ -77,8 +76,8 @@ class ClaudeExtractorTests(SimpleTestCase):
         self.assertEqual(
             outcome,
             (
-                Place(name="煮干し亭", area="恵比寿", category="ラーメン", confidence="high"),
-                Place(name=None, area="中目黒", category=None, confidence="low"),
+                Place(name="煮干し亭", area="恵比寿", category="ラーメン"),
+                Place(name=None, area="中目黒", category=None),
             ),
         )
 

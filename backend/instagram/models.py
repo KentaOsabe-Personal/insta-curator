@@ -145,11 +145,7 @@ class CaptionExtraction(models.Model):
 
 
 class ExtractedPlace(models.Model):
-    """抽出した場所 1 件。分からない項目は null。"""
-
-    class Confidence(models.TextChoices):
-        HIGH = "high", "明記"
-        LOW = "low", "推測"
+    """抽出した場所 1 件。キャプションの本文に書かれた店や施設だけで、推測は含まない。分からない項目は null。"""
 
     extraction = models.ForeignKey(
         CaptionExtraction, on_delete=models.CASCADE, related_name="places"
@@ -161,7 +157,6 @@ class ExtractedPlace(models.Model):
     name = models.CharField(max_length=200, null=True, blank=True)  # noqa: DJ001
     area = models.CharField(max_length=200, null=True, blank=True)  # noqa: DJ001
     category = models.CharField(max_length=200, null=True, blank=True)  # noqa: DJ001
-    confidence = models.CharField(max_length=8, choices=Confidence.choices)
 
     class Meta:
         ordering = ["extraction", "position"]

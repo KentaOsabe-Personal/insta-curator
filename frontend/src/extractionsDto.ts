@@ -7,15 +7,11 @@ import {
   readString,
 } from './dtoGuards'
 
-/** high はキャプションに明記、low はハッシュタグ・ユーザー名・文脈からの推測。 */
-export type PlaceConfidence = 'high' | 'low'
-
-/** 投稿で紹介されている場所（実際に行ける店や施設）。分からない項目は null。 */
+/** 投稿で紹介されている場所（実際に行ける店や施設）。キャプションの本文に書かれたものだけで、推測は含まない。分からない項目は null。 */
 export type ExtractedPlace = {
   name: string | null
   area: string | null
   category: string | null
-  confidence: PlaceConfidence
 }
 
 /** pending は未抽出と抽出中の両方。refused はモデルが応答を拒否した（読み取れなかった）。 */
@@ -47,15 +43,10 @@ function readNullableField(record: Record<string, unknown>, key: string): string
 
 function parsePlace(item: unknown): ExtractedPlace {
   const place = asRecord(item, 'place')
-  const confidence = readString(place, 'confidence')
-  if (confidence !== 'high' && confidence !== 'low') {
-    throw new DtoError('confidence が high / low ではありません')
-  }
   return {
     name: readNullableField(place, 'name'),
     area: readNullableField(place, 'area'),
     category: readNullableField(place, 'category'),
-    confidence,
   }
 }
 

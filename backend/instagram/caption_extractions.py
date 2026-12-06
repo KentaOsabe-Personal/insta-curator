@@ -266,7 +266,6 @@ def _finish(
                 name=_normalize_place_field(place.name),
                 area=_normalize_place_field(place.area),
                 category=_normalize_place_field(place.category),
-                confidence=place.confidence,
             )
             for position, place in enumerate(places)
         )

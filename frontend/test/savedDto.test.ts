@@ -22,7 +22,7 @@ const validContent = {
   ],
   extraction: {
     status: 'ok',
-    places: [{ name: '煮干し屋', area: '恵比寿', category: 'ラーメン', confidence: 'high' }],
+    places: [{ name: '煮干し屋', area: '恵比寿', category: 'ラーメン' }],
   },
 }
 
