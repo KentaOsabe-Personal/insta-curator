@@ -8,6 +8,8 @@
 
 あとで LLM での抽出（[caption-extraction.md](caption-extraction.md)）の対象を、保存した投稿に絞るための土台にもなる。
 
+> 2026-12-06 追記：抽出の対象は、保存した投稿に絞らず取得したすべての投稿にした（[caption-extraction.md](caption-extraction.md) の「決めたこと」）。
+
 ## 現状
 
 - 投稿（`Post`）は `TrackedAccount` に `on_delete=CASCADE` でぶら下がっている。アカウントを削除したとき、またはタブから外してどのタブにも属さなくなったときは、投稿もまとめて消える。
