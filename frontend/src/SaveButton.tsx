@@ -59,7 +59,7 @@ export default function SaveButton({ saved, onSave, onUnsave }: Props) {
       {(confirming || error) && (
         <div
           role="alert"
-          className="col-span-full rounded-md bg-danger-soft p-2 text-xs break-words text-danger"
+          className="col-span-full rounded-md bg-danger-soft p-2 text-xs wrap-anywhere text-danger"
         >
           {confirming && (
             <UnsaveConfirm

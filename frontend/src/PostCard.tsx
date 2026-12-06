@@ -53,7 +53,7 @@ export default function PostCard({
 
         {post.caption ? (
           <p
-            className={`text-sm break-words whitespace-pre-wrap ${expanded ? '' : 'line-clamp-4'}`}
+            className={`text-sm wrap-anywhere whitespace-pre-wrap ${expanded ? '' : 'line-clamp-4'}`}
           >
             {splitHashtags(post.caption).map((part, index) =>
               part.hashtag ? (

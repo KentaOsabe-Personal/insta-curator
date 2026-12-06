@@ -346,7 +346,7 @@ export default function App() {
       {fetchErrors.length > 0 && (
         <ul role="alert" className="space-y-1 rounded-lg bg-danger-soft p-3 text-sm text-danger">
           {fetchErrors.map((item) => (
-            <li key={item.username} className="break-words">
+            <li key={item.username} className="wrap-anywhere">
               {item.error.includes(`@${item.username}`)
                 ? item.error
                 : `@${item.username}: ${item.error}`}
@@ -403,7 +403,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 md:grid-cols-[320px_1fr]">
+      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-6 md:grid-cols-[320px_minmax(0,1fr)]">
         {savedOpen ? (
           <SavedPage tabs={tabs} sidebarHeader={fetchStatus} />
         ) : (
