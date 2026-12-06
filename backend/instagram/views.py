@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, Q, QuerySet
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
 from rest_framework.request import Request
@@ -28,6 +28,7 @@ from .serializers import (
     serialize_token_status,
 )
 from .services import fetch_account, fetch_active_accounts, lookup_account
+from .video_streamer import VideoStreamError, build_video_streamer
 
 _MAX_POST_LIMIT = 200
 _MAX_QUERY_LENGTH = 100
@@ -267,6 +268,28 @@ class PostListView(APIView):
                 "nextCursor": _encode_cursor(page[-1]) if has_more else None,
             }
         )
+
+
+class PostVideoView(APIView):
+    def get(self, request: Request, pk: int, media_id: str) -> HttpResponse:
+        """投稿（またはその子メディア）の動画を CDN から中継する。Range はそのまま CDN に渡す。"""
+        post = get_object_or_404(Post, pk=pk)
+        url = post.video_source_url(media_id)
+        if not url:
+            raise Http404
+        try:
+            stream = build_video_streamer().open(url, request.headers.get("Range"))
+        except VideoStreamError:
+            return Response(
+                {"detail": "動画を取得できませんでした。取得し直すか、Instagram で見てください。"},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+        response = StreamingHttpResponse(stream.body, status=stream.status)
+        for name, value in stream.headers.items():
+            response[name] = value
+        # 同じオリジンから返すため、直接開いてもスクリプトが動かないようにする。
+        response["Content-Security-Policy"] = "default-src 'none'; media-src 'self'; sandbox"
+        return response
 
 
 def _saved_queryset() -> QuerySet[SavedPost]:

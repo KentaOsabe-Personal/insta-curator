@@ -11,6 +11,7 @@ const validPost = {
   mediaType: 'IMAGE',
   mediaUrl: '',
   thumbnailUrl: '',
+  videoUrl: '',
   postedAt: '2026-12-05T09:00:00+09:00',
   children: [],
   saved: null,
@@ -21,6 +22,7 @@ const validChild = {
   mediaType: 'IMAGE',
   mediaUrl: 'https://cdn.example/c1.jpg',
   thumbnailUrl: '',
+  videoUrl: '',
 }
 
 describe('parsePostsPage', () => {
@@ -49,8 +51,9 @@ describe('parsePostsPage', () => {
     const video = {
       mediaId: 'c2',
       mediaType: 'VIDEO',
-      mediaUrl: '',
+      mediaUrl: 'https://cdn.example/c2.mp4',
       thumbnailUrl: 'https://cdn.example/c2.jpg',
+      videoUrl: '/api/posts/1/videos/c2',
     }
     const carousel = { ...validPost, mediaType: 'CAROUSEL_ALBUM', children: [validChild, video] }
     expect(parsePostsPage({ posts: [carousel], nextCursor: null }).posts[0]?.children).toEqual([
@@ -67,7 +70,7 @@ describe('parsePostsPage', () => {
     expect(() => parsePostsPage(page({ ...validPost, children: {} }))).toThrow(DtoError)
     expect(() => parsePostsPage(page(withoutChildren))).toThrow(DtoError)
     expect(() => parsePostsPage(page({ ...validPost, children: ['c1'] }))).toThrow(DtoError)
-    for (const key of ['mediaId', 'mediaType', 'mediaUrl', 'thumbnailUrl']) {
+    for (const key of ['mediaId', 'mediaType', 'mediaUrl', 'thumbnailUrl', 'videoUrl']) {
       expect(() =>
         parsePostsPage(page({ ...validPost, children: [{ ...validChild, [key]: null }] })),
       ).toThrow(DtoError)

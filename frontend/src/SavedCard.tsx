@@ -69,7 +69,7 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
 
         {post.caption ? (
           <p
-            className={`text-sm break-words whitespace-pre-wrap ${expanded ? '' : 'line-clamp-4'}`}
+            className={`text-sm wrap-anywhere whitespace-pre-wrap ${expanded ? '' : 'line-clamp-4'}`}
           >
             {post.caption}
           </p>
@@ -198,7 +198,7 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
           )}
 
           {error && (
-            <p role="alert" className="text-xs break-words text-danger">
+            <p role="alert" className="text-xs wrap-anywhere text-danger">
               {error}
             </p>
           )}

@@ -13,6 +13,8 @@ export type ChildMedia = {
   mediaType: string
   mediaUrl: string
   thumbnailUrl: string
+  /** 動画を中継する API のパス。動画でない、または再生できないときは空文字。 */
+  videoUrl: string
 }
 
 /** カードに表示する投稿の中身。投稿一覧の投稿と、保存した投稿で共通。 */
@@ -24,6 +26,8 @@ export type PostContent = {
   mediaType: string
   mediaUrl: string
   thumbnailUrl: string
+  /** 動画を中継する API のパス。動画でない、または再生できないときは空文字。 */
+  videoUrl: string
   postedAt: string
   /** カルーセルの子メディア。カルーセル以外や、子メディアが取れていない投稿では空。 */
   children: ChildMedia[]
@@ -55,6 +59,7 @@ function parseChild(item: unknown): ChildMedia {
     mediaType: readString(child, 'mediaType'),
     mediaUrl: readString(child, 'mediaUrl'),
     thumbnailUrl: readString(child, 'thumbnailUrl'),
+    videoUrl: readString(child, 'videoUrl'),
   }
 }
 
@@ -76,6 +81,7 @@ export function parsePostContent(item: unknown): PostContent {
     mediaType: readString(post, 'mediaType'),
     mediaUrl: readString(post, 'mediaUrl'),
     thumbnailUrl: readString(post, 'thumbnailUrl'),
+    videoUrl: readString(post, 'videoUrl'),
     postedAt: readString(post, 'postedAt'),
     children: asArray(post.children, 'children').map(parseChild),
   }

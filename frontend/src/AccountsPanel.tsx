@@ -78,7 +78,7 @@ export default function AccountsPanel(props: Props) {
             />
           </label>
           {formError && (
-            <p role="alert" className="text-sm break-words text-danger">
+            <p role="alert" className="text-sm wrap-anywhere text-danger">
               {formError}
             </p>
           )}
@@ -219,7 +219,7 @@ function AccountRow({ account, ...props }: RowProps) {
             </p>
           )}
           {account.lastFetchError && (
-            <p className="mt-1 text-xs break-words text-danger">⚠ {account.lastFetchError}</p>
+            <p className="mt-1 text-xs wrap-anywhere text-danger">⚠ {account.lastFetchError}</p>
           )}
 
           {editing ? (
@@ -250,7 +250,7 @@ function AccountRow({ account, ...props }: RowProps) {
               </button>
             </div>
           ) : (
-            account.memo && <p className="mt-1 text-sm break-words">{account.memo}</p>
+            account.memo && <p className="mt-1 text-sm wrap-anywhere">{account.memo}</p>
           )}
           {memoError && <p className="text-xs text-danger">{memoError}</p>}
 
@@ -305,7 +305,7 @@ function AccountRow({ account, ...props }: RowProps) {
           </div>
           {confirmingRemove && (
             <div role="alert" className="mt-2 rounded-md bg-danger-soft p-2 text-xs text-danger">
-              <p className="break-words">
+              <p className="wrap-anywhere">
                 {keepsInOtherTabs
                   ? `@${account.username} をこのタブから外しますか？（他のタブには残ります）`
                   : `@${account.username} と取得済みの投稿を削除しますか？`}

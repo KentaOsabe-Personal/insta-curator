@@ -9,6 +9,7 @@ const validContent = {
   mediaType: 'CAROUSEL_ALBUM',
   mediaUrl: '/api/saved/3/images/cover',
   thumbnailUrl: '',
+  videoUrl: '',
   postedAt: '2026-12-05T09:00:00+09:00',
   children: [
     {
@@ -16,6 +17,7 @@ const validContent = {
       mediaType: 'IMAGE',
       mediaUrl: '/api/saved/3/images/child-0',
       thumbnailUrl: '',
+      videoUrl: '',
     },
   ],
 }

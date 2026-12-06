@@ -116,7 +116,7 @@ export default function SavedPage({ tabs, sidebarHeader }: Props) {
               : '条件に合う保存はありません。'}
           </p>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {savedPosts.map((saved) => (
               <li key={saved.id}>
                 <SavedCard

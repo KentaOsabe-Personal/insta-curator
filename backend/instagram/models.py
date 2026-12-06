@@ -65,6 +65,15 @@ class Post(models.Model):
     def __str__(self) -> str:
         return f"{self.account.username}:{self.media_id}"
 
+    def video_source_url(self, media_id: str) -> str:
+        """この投稿か、その子メディアのうち media_id の動画の URL。動画でない・URL がなければ空文字。"""
+        if media_id == self.media_id:
+            return self.media_url if self.media_type == "VIDEO" else ""
+        for child in self.children:
+            if child.get("media_id") == media_id and child.get("media_type") == "VIDEO":
+                return child.get("media_url") or ""
+        return ""
+
 
 class SavedPost(models.Model):
     """利用者があとで見返すために残した投稿（保存）。取得の対象から外れても消えない。
