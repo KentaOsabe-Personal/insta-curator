@@ -1,3 +1,5 @@
+import type { ExtractedPlace } from './extractionsDto'
+
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
@@ -38,4 +40,17 @@ export function formatFollowers(count: number | null): string {
     return `${man >= 100 ? Math.round(man) : man.toFixed(1).replace(/\.0$/, '')}万`
   }
   return count.toLocaleString('ja-JP')
+}
+
+/** カードに出す場所の説明。「店名（エリア）・ジャンル」の形で、分からない項目は省く。 */
+export function describePlace(place: ExtractedPlace): string {
+  const head = place.name
+    ? place.area
+      ? `${place.name}（${place.area}）`
+      : place.name
+    : (place.area ?? '')
+  if (!place.category) {
+    return head
+  }
+  return head ? `${head}・${place.category}` : place.category
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { formatRelativeTime } from './formatters'
 import CardMedia from './CardMedia'
+import CardPlaces from './CardPlaces'
 import { splitHashtags } from './postsDto'
 import type { Post } from './postsDto'
 import SaveButton from './SaveButton'
@@ -74,6 +75,8 @@ export default function PostCard({
         ) : (
           <p className="text-sm text-muted">（キャプションなし）</p>
         )}
+
+        <CardPlaces extraction={post.extraction} />
 
         <div className="mt-auto flex items-center justify-between pt-1 text-xs">
           {longCaption ? (

@@ -15,6 +15,7 @@ const validPost = {
   postedAt: '2026-12-05T09:00:00+09:00',
   children: [],
   saved: null,
+  extraction: { status: 'pending', places: [] },
 }
 
 const validChild = {

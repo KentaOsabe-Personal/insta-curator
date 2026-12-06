@@ -2,7 +2,7 @@ from django.urls import reverse
 from rest_framework import serializers
 
 from .gateway import TokenStatus
-from .models import Post, SavedPost, Tab, TrackedAccount
+from .models import CaptionExtraction, Post, SavedPost, Tab, TrackedAccount
 from .saved_posts import COVER_IMAGE_NAME, child_image_name
 from .services import AccountLookup, FetchResult
 from .usernames import InvalidUsernameError, normalize_username
@@ -118,6 +118,7 @@ class PostSerializer(serializers.ModelSerializer):
     postedAt = serializers.DateTimeField(source="posted_at", read_only=True)
     children = serializers.SerializerMethodField()
     saved = serializers.SerializerMethodField()
+    extraction = serializers.SerializerMethodField()
 
     class Meta:
         model = Post
@@ -135,6 +136,7 @@ class PostSerializer(serializers.ModelSerializer):
             "postedAt",
             "children",
             "saved",
+            "extraction",
         ]
 
     def get_videoUrl(self, post: Post) -> str:
@@ -159,6 +161,10 @@ class PostSerializer(serializers.ModelSerializer):
         except SavedPost.DoesNotExist:
             return None
         return {"id": saved.id, "hasMemo": saved.memo != ""}
+
+    def get_extraction(self, post: Post) -> dict:
+        # 一覧の投稿の抽出結果は、view が extractions_by_media_id でまとめて読み込んで渡す。
+        return serialize_extraction(self.context["extractions"].get(post.media_id))
 
 
 class SavedCreateSerializer(serializers.Serializer):
@@ -198,8 +204,30 @@ def saved_image_url(saved: SavedPost, name: str) -> str:
     return reverse("saved-image", kwargs={"pk": saved.pk, "name": name})
 
 
-def serialize_saved_post(saved: SavedPost) -> dict:
-    """保存 1 件。post は投稿一覧の投稿と同じ形（id と accountId は持たない）にする。"""
+def serialize_extraction(extraction: CaptionExtraction | None) -> dict:
+    """投稿の抽出結果。pending は未抽出と抽出中の両方を表す。場所はキャプションに出てくる順。"""
+    if extraction is None or extraction.status == CaptionExtraction.Status.EXTRACTING:
+        return {"status": "pending", "places": []}
+    return {
+        "status": extraction.status,
+        # prefetch 済みの places を使う（extractions_by_media_id が position 順に読み込む）。
+        "places": [
+            {
+                "name": place.name,
+                "area": place.area,
+                "category": place.category,
+                "confidence": place.confidence,
+            }
+            for place in extraction.places.all()
+        ],
+    }
+
+
+def serialize_saved_post(saved: SavedPost, extraction: CaptionExtraction | None) -> dict:
+    """保存 1 件。post は投稿一覧の投稿と同じ形（id と accountId は持たない）にする。
+
+    extraction は extractions_by_media_id で読み込んだ、その保存の media_id の抽出結果。
+    """
     to_datetime = serializers.DateTimeField().to_representation
     return {
         "id": saved.id,
@@ -209,7 +237,7 @@ def serialize_saved_post(saved: SavedPost) -> dict:
         "memo": saved.memo,
         "savedAt": to_datetime(saved.saved_at),
         "updatedAt": to_datetime(saved.updated_at),
-        "post": _saved_post_content(saved),
+        "post": {**_saved_post_content(saved), "extraction": serialize_extraction(extraction)},
     }
 
 

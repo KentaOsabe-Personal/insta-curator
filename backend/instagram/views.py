@@ -10,6 +10,8 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from .caption_extractions import extractions_by_media_id, run_extractions
+from .extraction import build_extractor
 from .gateway import AccountNotFoundError, InstagramGatewayError, build_gateway
 from .image_downloader import build_image_downloader
 from .models import Post, SavedPost, Tab, TrackedAccount
@@ -264,7 +266,13 @@ class PostListView(APIView):
         page = page[:limit]
         return Response(
             {
-                "posts": PostSerializer(page, many=True).data,
+                "posts": PostSerializer(
+                    page,
+                    many=True,
+                    context={
+                        "extractions": extractions_by_media_id(post.media_id for post in page)
+                    },
+                ).data,
                 "nextCursor": _encode_cursor(page[-1]) if has_more else None,
             }
         )
@@ -292,8 +300,21 @@ class PostVideoView(APIView):
         return response
 
 
+class ExtractionRunView(APIView):
+    def post(self, request: Request) -> Response:
+        """未抽出の投稿を新しい順に少しずつ抽出する。画面は取得のあとに、これを繰り返し呼ぶ。"""
+        result = run_extractions(build_extractor())
+        return Response({"extracted": result.extracted, "remaining": result.remaining})
+
+
 def _saved_queryset() -> QuerySet[SavedPost]:
     return SavedPost.objects.select_related("post__account")
+
+
+def _serialize_one_saved_post(saved: SavedPost) -> dict:
+    return serialize_saved_post(
+        saved, extractions_by_media_id([saved.media_id]).get(saved.media_id)
+    )
 
 
 def _get_saved_or_error(pk: str) -> SavedPost | Response:
@@ -318,8 +339,10 @@ class SavedListCreateView(APIView):
             if status_param not in SavedPost.Status.values:
                 return _bad_request("status は want か done で指定してください。")
             saved_posts = saved_posts.filter(status=status_param)
+        saved_posts = list(saved_posts.order_by("-saved_at", "-id"))
+        extractions = extractions_by_media_id(saved.media_id for saved in saved_posts)
         return Response(
-            [serialize_saved_post(saved) for saved in saved_posts.order_by("-saved_at", "-id")]
+            [serialize_saved_post(saved, extractions.get(saved.media_id)) for saved in saved_posts]
         )
 
     def post(self, request: Request) -> Response:
@@ -335,7 +358,7 @@ class SavedListCreateView(APIView):
         except SaveError as error:
             return _bad_request(error.message)
         return Response(
-            serialize_saved_post(_saved_queryset().get(pk=saved.pk)),
+            _serialize_one_saved_post(_saved_queryset().get(pk=saved.pk)),
             status=status.HTTP_201_CREATED,
         )
 
@@ -351,7 +374,7 @@ class SavedDetailView(APIView):
         for field, value in input_serializer.validated_data.items():
             setattr(saved, field, value)
         saved.save()
-        return Response(serialize_saved_post(saved))
+        return Response(_serialize_one_saved_post(saved))
 
     def delete(self, request: Request, pk: str) -> Response:
         """保存を解除する。"""

@@ -1,4 +1,5 @@
-import { formatFollowers, formatRelativeTime } from '../src/formatters'
+import type { ExtractedPlace } from '../src/extractionsDto'
+import { describePlace, formatFollowers, formatRelativeTime } from '../src/formatters'
 import { previewImageUrl } from '../src/postsDto'
 import type { Post } from '../src/postsDto'
 
@@ -44,6 +45,7 @@ describe('previewImageUrl', () => {
     postedAt: '2026-11-16T00:00:00Z',
     children: [],
     saved: null,
+    extraction: { status: 'pending', places: [] },
   }
 
   // テストケース: 画像・動画・media_url 欠落の投稿を渡す
@@ -59,5 +61,30 @@ describe('previewImageUrl', () => {
       }),
     ).toBe('https://cdn.example/t.jpg')
     expect(previewImageUrl({ ...base, mediaUrl: '' })).toBe('')
+  })
+})
+
+describe('describePlace', () => {
+  const place = (fields: Partial<ExtractedPlace>): ExtractedPlace => ({
+    name: null,
+    area: null,
+    category: null,
+    confidence: 'high',
+    ...fields,
+  })
+
+  // テストケース: 店名・エリア・ジャンルのそろい方が違う場所
+  // 期待値: 「店名（エリア）・ジャンル」の形で、分からない項目は省く。何も分からなければ空文字
+  it('formats name, area and category', () => {
+    expect(describePlace(place({ name: '大衆酒場A', area: '三軒茶屋', category: '居酒屋' }))).toBe(
+      '大衆酒場A（三軒茶屋）・居酒屋',
+    )
+    expect(describePlace(place({ name: '立ち飲みB' }))).toBe('立ち飲みB')
+    expect(describePlace(place({ name: '立ち飲みB', category: '立ち飲み' }))).toBe(
+      '立ち飲みB・立ち飲み',
+    )
+    expect(describePlace(place({ area: '恵比寿', category: 'ラーメン' }))).toBe('恵比寿・ラーメン')
+    expect(describePlace(place({ category: 'ラーメン' }))).toBe('ラーメン')
+    expect(describePlace(place({}))).toBe('')
   })
 })

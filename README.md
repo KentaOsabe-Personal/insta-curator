@@ -32,6 +32,11 @@ Instagram で自分が選んだアカウントの投稿だけを集めて、一�
     - 動画はバックエンドが Instagram の CDN から中継します（ブラウザから CDN を直接読むと、CDN のリダイレクトで iOS Safari などが読み込みを止めるため）。ngrok 経由で見るときは、動画の通信もトンネルを通ります
     - Instagram が動画の URL を返さなかった投稿（ダウンロード設定や著作権チェック）や、URL の期限（取得からおよそ 4.4 日）が切れた動画は再生できません。「Instagram で見る」から開いてください
   - 前回そのタブを開いたあとに投稿されたものに「NEW」を付けます（既読の記録はブラウザごとで、端末間では共有しません）
+- キャプションからの **場所** の **抽出**
+  - 取得のあとに、画面が未抽出の投稿を新しい順に少しずつ抽出します。投稿一覧と保存一覧のカードに「📍 店名（エリア）・ジャンル」を出します（ハッシュタグ・ユーザー名・文脈からの推測には「推測」と付きます）
+  - 抽出が済むまでは「場所を読み取り中…」、場所がない投稿には何も出さず、モデルが応答を拒否した投稿には「場所を読み取れませんでした」と出します
+  - 抽出は投稿ごとに一度だけです。アカウントを削除して登録し直しても、キャプションが編集されても抽出し直しません。通信エラーなどの一時的な失敗だけ、次の機会にやり直します
+  - 今はデモモードだけで、ダミーの場所（ユーザー名から作った場所と、最初のハッシュタグを名前にした場所）を返します
 - 気になった投稿の **保存**
   - 投稿一覧のカードの ☆ で保存し、★ で解除します（メモを書いた保存を解除するときだけ確認します）。同じ投稿は、どのタブで見ても 1 つの保存です
   - 保存すると、画像（カルーセルは子メディアも全部、動画はサムネイル）をサーバーにダウンロードしておきます。画像 URL の期限（取得からおよそ 4.4 日）が切れても見返せます。保存した時点で期限が切れていた画像は、プレースホルダーになります
@@ -105,9 +110,10 @@ IG_ACCESS_TOKEN=EAAG...
 | DELETE | `/api/accounts/{id}`       | 削除（取得済み投稿も削除）                                 |
 | POST   | `/api/accounts/{id}/fetch` | 1アカウントを取得                                          |
 | POST   | `/api/fetch`               | 有効な全アカウントを取得 `{ force, tabId? }`（false は間隔制限あり） |
-| GET    | `/api/posts?tab=&account=&q=&before=&limit=` | 投稿一覧（新しい順、1回最大200件）。`q` はキャプションの部分一致。`{ posts, nextCursor }` を返し、続きは `before=<nextCursor>` で取得（最後のページは `nextCursor: null`）。各投稿の `saved` は未保存なら `null`、保存済みなら `{ id, hasMemo }`。投稿と子メディアの `videoUrl` は動画を中継する API のパス（動画でない・動画の URL がないときは空文字） |
+| POST   | `/api/extractions/run`     | 未抽出の投稿を新しい順に最大 10 件抽出し、`{ extracted, remaining }` を返す。`extracted` は今回抽出を終えた（成功か refusal になった）件数、`remaining` は残りの未抽出の件数。一度抽出を終えた投稿は二度と対象にしない。画面は `remaining` が 0 か `extracted` が 0 になるまで繰り返し呼ぶ |
+| GET    | `/api/posts?tab=&account=&q=&before=&limit=` | 投稿一覧（新しい順、1回最大200件）。`q` はキャプションの部分一致。`{ posts, nextCursor }` を返し、続きは `before=<nextCursor>` で取得（最後のページは `nextCursor: null`）。各投稿の `saved` は未保存なら `null`、保存済みなら `{ id, hasMemo }`。投稿と子メディアの `videoUrl` は動画を中継する API のパス（動画でない・動画の URL がないときは空文字）。各投稿の `extraction` は `{ status, places }`（`status` は `pending`（未抽出・抽出中）/ `ok` / `refused`、`places` は `{ name, area, category, confidence }` をキャプションに出てくる順に。分からない項目は `null`、`confidence` は `high` / `low`） |
 | GET    | `/api/posts/{id}/videos/{mediaId}` | 投稿（または子メディア）の動画を CDN から中継する。`Range` をそのまま渡し、206 を返す。動画がないときは 404、CDN から取れないとき（期限切れなど）は 502 |
-| GET    | `/api/saved?tab=&status=`  | 保存一覧（保存した順、ページ分けなし）。`tab` は保存したときのタブ、`status` は `want`（気になる）/ `done`（済み） |
+| GET    | `/api/saved?tab=&status=`  | 保存一覧（保存した順、ページ分けなし）。`tab` は保存したときのタブ、`status` は `want`（気になる）/ `done`（済み）。`post.extraction` は投稿一覧と同じ形 |
 | POST   | `/api/saved`               | 保存 `{ postId, tabId }`。画像をダウンロードしてから 201 を返す。投稿・タブが見つからない、保存済みのときは 400 |
 | PATCH  | `/api/saved/{id}`          | 更新 `{ memo?, status? }`（メモは 200 文字まで）                 |
 | DELETE | `/api/saved/{id}`          | 保存の解除（ダウンロードした画像も消す）                   |
@@ -137,6 +143,8 @@ docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 - `backend/instagram/gateway.py`: Graph API との境界。アクセストークンや httpx の例外を外に出しません。トークン未設定時は `FakeGateway` を使います。
 - `backend/instagram/services.py`: 取得のユースケース（`media_id` で upsert、間隔制限によるスキップ、保存の結び付け直し）
 - `backend/instagram/saved_posts.py` / `image_downloader.py`: 保存のユースケースと、保存した投稿の画像のダウンロード（Docker では名前付きボリューム `saved_images` に置きます）
+- `backend/instagram/extraction.py`: LLM との境界。キャプションとユーザー名だけを受け取り、場所の一覧か refusal を返します。キーがないときは `FakeExtractor`（デモモード）を使います
+- `backend/instagram/caption_extractions.py`: 抽出のユースケース（`media_id` ごとの確保による二重実行の防止、10 分を過ぎた抽出中の拾い直し、一時的な失敗を未抽出に戻す）
 - `backend/instagram/video_streamer.py`: 動画の中継。中継する URL は DB に取得済みの値だけを使い、クライアントから受け取りません
 - `frontend/src/*Api.ts` / `*Dto.ts` / `fetchState.ts`: HTTP 通信、レスポンスの実行時検証、取得状態の純粋な状態遷移
 

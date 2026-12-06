@@ -12,6 +12,7 @@ const base: PostContent = {
   videoUrl: '',
   postedAt: '2026-12-05T00:00:00Z',
   children: [],
+  extraction: { status: 'pending', places: [] },
 }
 
 function child(mediaId: string, overrides: Partial<ChildMedia> = {}): ChildMedia {

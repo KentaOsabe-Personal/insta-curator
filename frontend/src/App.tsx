@@ -9,6 +9,8 @@ import {
 } from './accountsApi'
 import type { Account } from './accountsDto'
 import AccountsPanel from './AccountsPanel'
+import { extractUntilDone, hasPendingExtraction, withExtraction } from './extractions'
+import { runExtractions } from './extractionsApi'
 import { describeFetchState, fetchReducer, initialFetchState } from './fetchState'
 import type { FetchTrigger } from './fetchState'
 import { isAbortError } from './httpClient'
@@ -26,6 +28,8 @@ import { createTab, deleteTab, listTabs, removeAccountFromTab, renameTab } from 
 import type { Tab } from './tabsDto'
 
 const SELECTED_TAB_STORAGE_KEY = 'insta-curator:selectedTabId'
+// 一覧の API が 1 回に返す最大件数。抽出結果を読み込み直すときは、表示中の件数分（この上限まで）を読む。
+const MAX_POSTS_PER_REQUEST = 200
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : '予期しないエラーが発生しました。'
@@ -71,6 +75,13 @@ export default function App() {
   const [newSince, setNewSince] = useState<string | null>(null)
   const [fetchState, dispatchFetch] = useReducer(fetchReducer, initialFetchState)
   const fetchRunningRef = useRef(false)
+  // 抽出の API を繰り返し呼んでいる間は true。取得が続いても、繰り返しを二重に始めない。
+  const extractingRef = useRef(false)
+  // 抽出が進むたびに増やし、表示中のカードの抽出結果を読み込み直す。
+  const [extractionVersion, setExtractionVersion] = useState(0)
+  const handledExtractionVersionRef = useRef(0)
+  // 抽出結果を読み込み直すときに、表示中の投稿を参照する（effect の依存に入れず、一覧の読み込みと分ける）。
+  const postsRef = useRef<Post[]>([])
   const startedRef = useRef(false)
   // 非同期処理の完了時点で表示中のタブを参照するため、state とは別に保持する。
   const selectedTabRef = useRef<number | null>(null)
@@ -119,6 +130,25 @@ export default function App() {
     setNextCursor(null)
   }, [])
 
+  // 未抽出の投稿の抽出を、残りが 0 になるか 1 回で 1 件も進まなくなるまで繰り返す。
+  const runExtraction = useCallback(async () => {
+    if (extractingRef.current) {
+      return
+    }
+    extractingRef.current = true
+    try {
+      await extractUntilDone(runExtractions, (result) => {
+        if (result.extracted > 0) {
+          setExtractionVersion((version) => version + 1)
+        }
+      })
+    } catch {
+      // 抽出は一覧の表示を補うものなので、失敗しても画面には出さない。次の取得のあとに再開する。
+    } finally {
+      extractingRef.current = false
+    }
+  }, [])
+
   const runFetch = useCallback(
     async (trigger: FetchTrigger, target: { accountId?: number; tabId?: number } = {}) => {
       if (fetchRunningRef.current) {
@@ -138,9 +168,11 @@ export default function App() {
         fetchRunningRef.current = false
         await reloadAccounts()
         setPostsVersion((version) => version + 1)
+        // 取得の完了を待たせないよう、抽出は取得のあとに裏で進める。
+        void runExtraction()
       }
     },
-    [reloadAccounts],
+    [reloadAccounts, runExtraction],
   )
 
   // 起動時: 状態とタブを読み込み、全タブの自動取得（最近取得済みはスキップ）を1回だけ行う。
@@ -202,6 +234,45 @@ export default function App() {
       })
     return () => controller.abort()
   }, [selectedTabId, selectedAccountId, query, postsVersion, savedOpen])
+
+  useEffect(() => {
+    postsRef.current = posts
+  }, [posts])
+
+  // 抽出が進んだら、表示中のカードの抽出結果だけを読み込み直す。一覧の並びと「もっと見る」の続きは保つ。
+  useEffect(() => {
+    if (extractionVersion === handledExtractionVersionRef.current) {
+      return
+    }
+    handledExtractionVersionRef.current = extractionVersion
+    const shown = postsRef.current
+    if (selectedTabId === null || savedOpen || !hasPendingExtraction(shown)) {
+      return
+    }
+    const generation = feedGenerationRef.current
+    const controller = new AbortController()
+    listPosts(
+      {
+        tabId: selectedTabId,
+        accountId: selectedAccountId,
+        query,
+        limit: Math.min(Math.max(shown.length, 1), MAX_POSTS_PER_REQUEST),
+      },
+      controller.signal,
+    )
+      .then((page) => {
+        // 読み込みの間に一覧の条件が変わっていたら、古い条件の結果は使わない。
+        if (feedGenerationRef.current !== generation) {
+          return
+        }
+        const fresh = new Map(page.posts.map((post) => [post.mediaId, post.extraction]))
+        setPosts((current) => current.map((post) => withExtraction(post, fresh)))
+      })
+      .catch(() => {
+        // 読み込み直せなくても、次に抽出が進んだときにまた読み込む。
+      })
+    return () => controller.abort()
+  }, [extractionVersion, selectedTabId, selectedAccountId, query, savedOpen])
 
   const loadMorePosts = async () => {
     if (selectedTabId === null || nextCursor === null || loadingMore) {
@@ -405,7 +476,11 @@ export default function App() {
 
       <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-6 md:grid-cols-[320px_minmax(0,1fr)]">
         {savedOpen ? (
-          <SavedPage tabs={tabs} sidebarHeader={fetchStatus} />
+          <SavedPage
+            tabs={tabs}
+            sidebarHeader={fetchStatus}
+            extractionVersion={extractionVersion}
+          />
         ) : (
           <>
             <div className="space-y-3 md:sticky md:top-4 md:self-start">
