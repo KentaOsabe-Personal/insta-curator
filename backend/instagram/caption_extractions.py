@@ -4,6 +4,7 @@
 一時的な失敗だけを未抽出に戻す。そのため、何度呼ばれても費用は未抽出の件数分が上限になる。
 """
 
+import enum
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -35,6 +36,15 @@ class RunResult:
     remaining: int
 
 
+class _Outcome(enum.Enum):
+    # 抽出を終えた（ok か refused になった）。
+    FINISHED = enum.auto()
+    # 一時的な失敗。未抽出に戻した。
+    FAILED = enum.auto()
+    # 別のリクエストが確保していたので、抽出器を呼ばずに（または結果を任せて）飛ばした。
+    SKIPPED = enum.auto()
+
+
 @dataclass(frozen=True)
 class _Target:
     media_id: str
@@ -47,9 +57,56 @@ def run_extractions(extractor: CaptionExtractor) -> RunResult:
     """未抽出の投稿を新しい順に最大 BATCH_SIZE 件抽出する。"""
     extracted = 0
     for target in _pending_targets(BATCH_SIZE):
-        if _extract(target, extractor):
+        if _extract(target, extractor) is _Outcome.FINISHED:
             extracted += 1
     return RunResult(extracted=extracted, remaining=_count_pending())
+
+
+@dataclass(frozen=True)
+class ReextractResult:
+    # 作り直した（ok か refused になった）件数。
+    reextracted: int
+    # 一時的な失敗で未抽出に戻した件数。画面からの抽出で再び対象になる。
+    failed: int
+    # 消したあと、作り直す前に別のリクエスト（画面からの抽出）が確保した件数。結果はそちらに任せる。
+    skipped: int
+    # 元の投稿も、元の投稿が消えた保存もないため、消しただけの件数。
+    # アカウントを登録し直して取得すれば、画面からの抽出で対象になる。
+    without_source: int
+
+
+def reextract(
+    extractor: CaptionExtractor,
+    *,
+    model: str | None = None,
+    prompt_version_below: int | None = None,
+) -> ReextractResult:
+    """抽出を終えた結果を消してから、同期で抽出し直す（やり直しの management command 用）。
+
+    対象は、model を指定すればそのモデルの結果、prompt_version_below を指定すればそれより古い
+    プロンプトのバージョンの結果、どちらも指定しなければすべての結果。抽出中の行は対象にしない
+    （別のリクエストが処理中なので、消すと二重に費用がかかる）。
+    """
+    finished = CaptionExtraction.objects.exclude(status=CaptionExtraction.Status.EXTRACTING)
+    if model is not None:
+        finished = finished.filter(model=model)
+    if prompt_version_below is not None:
+        finished = finished.filter(prompt_version__lt=prompt_version_below)
+    media_ids = list(finished.values_list("media_id", flat=True))
+    # 場所の行は CASCADE で消える。
+    finished.filter(media_id__in=media_ids).delete()
+
+    targets = _targets(
+        _ordered_posts(Post.objects.filter(media_id__in=media_ids)),
+        _ordered_saved_posts(SavedPost.objects.filter(post__isnull=True, media_id__in=media_ids)),
+    )
+    outcomes = [_extract(target, extractor) for target in targets]
+    return ReextractResult(
+        reextracted=outcomes.count(_Outcome.FINISHED),
+        failed=outcomes.count(_Outcome.FAILED),
+        skipped=outcomes.count(_Outcome.SKIPPED),
+        without_source=len(media_ids) - len(targets),
+    )
 
 
 def extractions_by_media_id(media_ids: Iterable[str]) -> dict[str, CaptionExtraction]:
@@ -98,31 +155,47 @@ def _pending_orphan_saved_posts() -> QuerySet[SavedPost]:
 
 
 def _pending_targets(limit: int) -> list[_Target]:
-    posts = [
+    return _targets(
+        _ordered_posts(_pending_posts())[:limit],
+        _ordered_saved_posts(_pending_orphan_saved_posts())[:limit],
+    )[:limit]
+
+
+def _ordered_posts(posts: QuerySet[Post]) -> QuerySet[Post]:
+    return posts.select_related("account").order_by("-posted_at", "-id")
+
+
+def _ordered_saved_posts(saved_posts: QuerySet[SavedPost]) -> QuerySet[SavedPost]:
+    return saved_posts.order_by("-posted_at", "-id")
+
+
+def _targets(posts: Iterable[Post], orphan_saved_posts: Iterable[SavedPost]) -> list[_Target]:
+    """投稿と、元の投稿が消えた保存を、投稿日時の新しい順に並べた抽出の対象にする。"""
+    targets = [
         _Target(post.media_id, post.caption, post.account.username, post.posted_at)
-        for post in _pending_posts().select_related("account").order_by("-posted_at", "-id")[:limit]
+        for post in posts
     ]
     # 元の投稿が消えた保存は、スナップショットのキャプションとユーザー名で抽出する。
-    orphans = [
+    targets += [
         _Target(saved.media_id, saved.caption, saved.username, saved.posted_at)
-        for saved in _pending_orphan_saved_posts().order_by("-posted_at", "-id")[:limit]
+        for saved in orphan_saved_posts
     ]
-    targets = sorted(posts + orphans, key=lambda target: target.posted_at, reverse=True)
+    targets.sort(key=lambda target: target.posted_at, reverse=True)
     unique: dict[str, _Target] = {}
     for target in targets:
         unique.setdefault(target.media_id, target)
-    return list(unique.values())[:limit]
+    return list(unique.values())
 
 
 def _count_pending() -> int:
     return _pending_posts().count() + _pending_orphan_saved_posts().count()
 
 
-def _extract(target: _Target, extractor: CaptionExtractor) -> bool:
-    """1 件を抽出する。抽出を終えた（ok か refused になった）ら True。"""
+def _extract(target: _Target, extractor: CaptionExtractor) -> _Outcome:
+    """1 件を抽出する。"""
     claimed_at = _claim(target.media_id, extractor)
     if claimed_at is None:
-        return False
+        return _Outcome.SKIPPED
     if not target.caption.strip():
         # 抽出できるものがないので、LLM を呼ばずに場所 0 件の成功にする。
         return _finish(target.media_id, claimed_at, CaptionExtraction.Status.OK, ())
@@ -132,7 +205,7 @@ def _extract(target: _Target, extractor: CaptionExtractor) -> bool:
         logger.warning("場所の抽出に失敗しました（media_id=%s）: %s", target.media_id, error)
         # 未抽出に戻し、次の呼び出しでやり直す。
         _own_claim(target.media_id, claimed_at).delete()
-        return False
+        return _Outcome.FAILED
     if isinstance(outcome, Refused):
         return _finish(target.media_id, claimed_at, CaptionExtraction.Status.REFUSED, ())
     return _finish(target.media_id, claimed_at, CaptionExtraction.Status.OK, outcome)
@@ -178,11 +251,11 @@ def _finish(
     claimed_at: datetime,
     status: CaptionExtraction.Status,
     places: tuple[Place, ...],
-) -> bool:
+) -> _Outcome:
     with transaction.atomic():
         if not _own_claim(media_id, claimed_at).update(status=status, extracted_at=timezone.now()):
             # 別のリクエストが拾い直して処理している。結果はそちらに任せる。
-            return False
+            return _Outcome.SKIPPED
         extraction = CaptionExtraction.objects.get(media_id=media_id)
         ExtractedPlace.objects.bulk_create(
             ExtractedPlace(
@@ -195,7 +268,7 @@ def _finish(
             )
             for position, place in enumerate(places)
         )
-    return True
+    return _Outcome.FINISHED
 
 
 def _normalize_place_field(value: str | None) -> str | None:
