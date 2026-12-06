@@ -1,5 +1,5 @@
 import { previewImageUrl } from './postsDto'
-import type { ChildMedia, PostContent } from './postsDto'
+import type { PostContent } from './postsDto'
 
 /**
  * カードに表示する 1 枚分の画像（子メディア、または子メディアがない投稿そのもの）。
@@ -33,7 +33,7 @@ export function postMediaView(post: PostContent): PostMediaView {
   const childImages = post.children.map((child): CardImage => ({
     key: child.mediaId,
     imageUrl: previewImageUrl(child),
-    videoUrl: videoUrl(child),
+    videoUrl: child.videoUrl,
     showVideoLabel: child.mediaType === 'VIDEO',
   }))
   if (childImages.length >= 2) {
@@ -51,16 +51,11 @@ export function postMediaView(post: PostContent): PostMediaView {
     image: {
       key: post.mediaId,
       imageUrl: previewImageUrl(post),
-      videoUrl: videoUrl(post),
+      videoUrl: post.videoUrl,
       showVideoLabel: false,
     },
     badge,
   }
-}
-
-/** 動画の mediaUrl は動画ファイルそのものの URL。動画以外では空文字にする。 */
-function videoUrl(media: Pick<ChildMedia, 'mediaType' | 'mediaUrl'>): string {
-  return media.mediaType === 'VIDEO' ? media.mediaUrl : ''
 }
 
 /** スライダーの右上に出す「現在位置 / 件数」。index は 0 始まり。 */

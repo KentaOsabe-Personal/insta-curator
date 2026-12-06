@@ -7,6 +7,7 @@ from .views import (
     AccountLookupView,
     FetchAllView,
     PostListView,
+    PostVideoView,
     SavedDetailView,
     SavedImageView,
     SavedListCreateView,
@@ -31,6 +32,7 @@ urlpatterns = [
     path("accounts/<int:pk>/fetch", AccountFetchView.as_view(), name="account-fetch"),
     path("fetch", FetchAllView.as_view(), name="fetch-all"),
     path("posts", PostListView.as_view(), name="post-list"),
+    path("posts/<int:pk>/videos/<str:media_id>", PostVideoView.as_view(), name="post-video"),
     path("saved", SavedListCreateView.as_view(), name="saved-list"),
     # id が数値でないときも { detail } の 400 を返すため、文字列で受けて view で検証する。
     path("saved/<str:pk>", SavedDetailView.as_view(), name="saved-detail"),

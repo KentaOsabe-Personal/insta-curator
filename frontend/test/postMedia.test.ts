@@ -9,6 +9,7 @@ const base: PostContent = {
   mediaType: 'CAROUSEL_ALBUM',
   mediaUrl: 'https://cdn.example/cover.jpg',
   thumbnailUrl: '',
+  videoUrl: '',
   postedAt: '2026-12-05T00:00:00Z',
   children: [],
 }
@@ -19,6 +20,7 @@ function child(mediaId: string, overrides: Partial<ChildMedia> = {}): ChildMedia
     mediaType: 'IMAGE',
     mediaUrl: `https://cdn.example/${mediaId}.jpg`,
     thumbnailUrl: '',
+    videoUrl: '',
     ...overrides,
   }
 }
@@ -26,7 +28,7 @@ function child(mediaId: string, overrides: Partial<ChildMedia> = {}): ChildMedia
 describe('postMediaView', () => {
   // テストケース: 子メディアのないカルーセル・画像・動画の投稿
   // 期待値: 親の画像を 1 枚で表示し、右上のラベルは今までどおり（カルーセルは「複数枚」、動画は「動画」）。
-  //         動画は親の mediaUrl を再生用の URL にする
+  //         動画は親の videoUrl（中継 API のパス）を再生用の URL にする
   it('shows the post itself when there are no children', () => {
     expect(postMediaView(base)).toEqual({
       kind: 'single',
@@ -54,20 +56,21 @@ describe('postMediaView', () => {
         mediaType: 'VIDEO',
         mediaUrl: 'https://cdn.example/v.mp4',
         thumbnailUrl: 'https://cdn.example/v.jpg',
+        videoUrl: '/api/posts/1/videos/m',
       }),
     ).toEqual({
       kind: 'single',
       image: {
         key: 'm',
         imageUrl: 'https://cdn.example/v.jpg',
-        videoUrl: 'https://cdn.example/v.mp4',
+        videoUrl: '/api/posts/1/videos/m',
         showVideoLabel: false,
       },
       badge: '動画',
     })
   })
 
-  // テストケース: media_url が返らなかった動画の投稿（ダウンロード設定や著作権チェック）
+  // テストケース: media_url が返らず、中継できない動画の投稿（ダウンロード設定や著作権チェック）
   // 期待値: サムネイルだけを表示し、再生用の URL は空文字になる
   it('leaves videoUrl empty when the video has no media url', () => {
     expect(
@@ -116,6 +119,7 @@ describe('postMediaView', () => {
           mediaType: 'VIDEO',
           mediaUrl: 'https://cdn.example/c2.mp4',
           thumbnailUrl: 'https://cdn.example/c2_thumb.jpg',
+          videoUrl: '/api/posts/1/videos/c2',
         }),
         child('c3', { mediaUrl: '' }),
       ],
@@ -127,7 +131,7 @@ describe('postMediaView', () => {
         {
           key: 'c2',
           imageUrl: 'https://cdn.example/c2_thumb.jpg',
-          videoUrl: 'https://cdn.example/c2.mp4',
+          videoUrl: '/api/posts/1/videos/c2',
           showVideoLabel: true,
         },
         { key: 'c3', imageUrl: '', videoUrl: '', showVideoLabel: false },
@@ -142,13 +146,14 @@ describe('postMediaView', () => {
       mediaType: 'VIDEO',
       mediaUrl: 'https://cdn.example/c1.mp4',
       thumbnailUrl: 'https://cdn.example/t.jpg',
+      videoUrl: '/api/posts/1/videos/c1',
     })
     expect(postMediaView({ ...base, children: [video] })).toEqual({
       kind: 'single',
       image: {
         key: 'c1',
         imageUrl: 'https://cdn.example/t.jpg',
-        videoUrl: 'https://cdn.example/c1.mp4',
+        videoUrl: '/api/posts/1/videos/c1',
         showVideoLabel: true,
       },
       badge: '複数枚',

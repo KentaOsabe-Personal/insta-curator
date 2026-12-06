@@ -40,6 +40,7 @@ describe('previewImageUrl', () => {
     mediaType: 'IMAGE',
     mediaUrl: 'https://cdn.example/image.jpg',
     thumbnailUrl: '',
+    videoUrl: '',
     postedAt: '2026-11-16T00:00:00Z',
     children: [],
     saved: null,

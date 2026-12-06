@@ -114,6 +114,7 @@ class PostSerializer(serializers.ModelSerializer):
     mediaType = serializers.CharField(source="media_type", read_only=True)
     mediaUrl = serializers.CharField(source="media_url", read_only=True)
     thumbnailUrl = serializers.CharField(source="thumbnail_url", read_only=True)
+    videoUrl = serializers.SerializerMethodField()
     postedAt = serializers.DateTimeField(source="posted_at", read_only=True)
     children = serializers.SerializerMethodField()
     saved = serializers.SerializerMethodField()
@@ -130,10 +131,14 @@ class PostSerializer(serializers.ModelSerializer):
             "mediaType",
             "mediaUrl",
             "thumbnailUrl",
+            "videoUrl",
             "postedAt",
             "children",
             "saved",
         ]
+
+    def get_videoUrl(self, post: Post) -> str:
+        return post_video_url(post, post.media_id)
 
     def get_children(self, post: Post) -> list[dict]:
         return [
@@ -142,6 +147,7 @@ class PostSerializer(serializers.ModelSerializer):
                 "mediaType": child.get("media_type") or "",
                 "mediaUrl": child.get("media_url") or "",
                 "thumbnailUrl": child.get("thumbnail_url") or "",
+                "videoUrl": post_video_url(post, child.get("media_id") or ""),
             }
             for child in post.children
         ]
@@ -181,6 +187,13 @@ class SavedUpdateSerializer(serializers.Serializer):
     )
 
 
+def post_video_url(post: Post | None, media_id: str) -> str:
+    """動画を中継する API のパス。元の投稿がない、動画でない、動画の URL がないときは空文字。"""
+    if post is None or not post.video_source_url(media_id):
+        return ""
+    return reverse("post-video", kwargs={"pk": post.pk, "media_id": media_id})
+
+
 def saved_image_url(saved: SavedPost, name: str) -> str:
     return reverse("saved-image", kwargs={"pk": saved.pk, "name": name})
 
@@ -206,6 +219,7 @@ def _saved_post_content(saved: SavedPost) -> dict:
     - 文字の情報は、元の投稿が残っていればその値、消えていればスナップショットを使う。
     - 画像の並び（メディアの種類と子メディア）は、ダウンロードした画像と揃えるためスナップショットを使う。
     - 画像はダウンロードしたものを優先し、なければ元の投稿の URL、それもなければ空文字にする。
+    - 動画はダウンロードしないため、元の投稿が残っていればその中継 API のパス、なければ空文字にする。
     """
     live = saved.post
     downloaded = {image["name"]: saved_image_url(saved, image["name"]) for image in saved.images}
@@ -224,6 +238,7 @@ def _saved_post_content(saved: SavedPost) -> dict:
                     live_child.get("media_url") or "",
                     live_child.get("thumbnail_url") or "",
                 ),
+                "videoUrl": post_video_url(live, child["media_id"]),
             }
         )
 
@@ -239,6 +254,7 @@ def _saved_post_content(saved: SavedPost) -> dict:
             live.media_url if live else "",
             live.thumbnail_url if live else "",
         ),
+        "videoUrl": post_video_url(live, saved.media_id),
         "postedAt": serializers.DateTimeField().to_representation(
             live.posted_at if live else saved.posted_at
         ),
@@ -249,14 +265,11 @@ def _saved_post_content(saved: SavedPost) -> dict:
 def _image_fields(
     media_type: str, downloaded_url: str | None, live_media_url: str, live_thumbnail_url: str
 ) -> dict:
-    """画面が読む方の項目に画像の URL を入れる（動画はサムネイル、それ以外はメディア URL）。
-
-    動画の本体はダウンロードしないため、mediaUrl には元の投稿の動画の URL をそのまま入れる。
-    """
+    """画面が読む方の項目に画像の URL を入れる（動画はサムネイル、それ以外はメディア URL）。"""
     if downloaded_url is None:
         return {"mediaUrl": live_media_url, "thumbnailUrl": live_thumbnail_url}
     if media_type == "VIDEO":
-        return {"mediaUrl": live_media_url, "thumbnailUrl": downloaded_url}
+        return {"mediaUrl": "", "thumbnailUrl": downloaded_url}
     return {"mediaUrl": downloaded_url, "thumbnailUrl": ""}
 
 

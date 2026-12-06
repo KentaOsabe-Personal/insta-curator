@@ -111,12 +111,15 @@ class CarouselChildrenApiTests(APITestCase):
                     "mediaType": "IMAGE",
                     "mediaUrl": "https://cdn.example/c1.jpg",
                     "thumbnailUrl": "",
+                    "videoUrl": "",
                 },
                 {
                     "mediaId": "c2",
                     "mediaType": "VIDEO",
                     "mediaUrl": "",
                     "thumbnailUrl": "https://cdn.example/c2_thumb.jpg",
+                    # 動画の URL が返らなかった子メディアは、中継もできない。
+                    "videoUrl": "",
                 },
             ],
         )
