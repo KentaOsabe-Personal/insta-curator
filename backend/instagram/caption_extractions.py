@@ -1,7 +1,8 @@
-"""キャプションからの場所の抽出のユースケース（未抽出の投稿の抽出、抽出結果の読み込み）。
+"""キャプションからの場所の抽出のユースケース（未抽出の投稿の抽出、抽出結果の読み込み、やり直し）。
 
-抽出は投稿（media_id）ごとに一度だけ行う。成功（0 件を含む）と refusal は二度と対象にせず、
-一時的な失敗だけを未抽出に戻す。そのため、何度呼ばれても費用は未抽出の件数分が上限になる。
+抽出は投稿（media_id）ごとに一度だけ行う。成功（0 件を含む）と refusal は二度と自動では対象にせず、
+一時的な失敗だけを未抽出に戻す。そのため、画面から何度呼ばれても費用は未抽出の件数分が上限になる。
+抽出し直すのは、利用者が management command（reextract_captions）で明示的にやり直したときだけ。
 """
 
 import enum
@@ -87,14 +88,15 @@ def reextract(
     プロンプトのバージョンの結果、どちらも指定しなければすべての結果。抽出中の行は対象にしない
     （別のリクエストが処理中なので、消すと二重に費用がかかる）。
     """
-    finished = CaptionExtraction.objects.exclude(status=CaptionExtraction.Status.EXTRACTING)
+    selected = CaptionExtraction.objects.exclude(status=CaptionExtraction.Status.EXTRACTING)
     if model is not None:
-        finished = finished.filter(model=model)
+        selected = selected.filter(model=model)
     if prompt_version_below is not None:
-        finished = finished.filter(prompt_version__lt=prompt_version_below)
-    media_ids = list(finished.values_list("media_id", flat=True))
+        selected = selected.filter(prompt_version__lt=prompt_version_below)
+    media_ids = list(selected.values_list("media_id", flat=True))
+    # 消すのは、いま選んだ media_id に限る（選んだあとに画面からの抽出で終わった行は消さない）。
     # 場所の行は CASCADE で消える。
-    finished.filter(media_id__in=media_ids).delete()
+    selected.filter(media_id__in=media_ids).delete()
 
     targets = _targets(
         _ordered_posts(Post.objects.filter(media_id__in=media_ids)),

@@ -6,8 +6,7 @@ from django.utils import timezone
 
 from instagram.extraction import ExtractionFailedError, Place, Refused
 from instagram.models import CaptionExtraction, Post, TrackedAccount
-
-from .test_extraction_api import ExtractionApiTestCase, _RecordingExtractor
+from instagram.tests.test_extraction_api import ExtractionApiTestCase, _RecordingExtractor
 
 
 class _ModelExtractor(_RecordingExtractor):
@@ -18,13 +17,7 @@ class _ModelExtractor(_RecordingExtractor):
         self.model = model
         self.label = label
 
-    def extract(self, caption: str, username: str):
-        self.calls.append((caption, username))
-        outcome = self.outcomes.get(caption)
-        if isinstance(outcome, Exception):
-            raise outcome
-        if outcome is not None:
-            return outcome
+    def default_outcome(self, caption: str):
         return (Place(name=f"{self.label}:{caption}", area=None, category=None, confidence="high"),)
 
 
@@ -56,6 +49,8 @@ class ReextractCommandTestCase(ExtractionApiTestCase):
 
 
 class ReextractTargetTests(ReextractCommandTestCase):
+    """やり直す対象の選び方（すべて・モデル・プロンプトのバージョン）。"""
+
     # テストケース: ダミー（fake）の結果が 2 件、別のモデルの結果が 1 件ある状態で、--model fake でやり直す
     # 期待値: ダミーの 2 件だけが新しい順に抽出器へ渡って作り直され、別のモデルの結果は変わらない。
     #         作り直した件数 2・失敗した件数 0 が表示される
@@ -134,6 +129,8 @@ class ReextractTargetTests(ReextractCommandTestCase):
 
 
 class ReextractOutcomeTests(ReextractCommandTestCase):
+    """やり直しの結果（一時的な失敗、抽出中の行、元の投稿が消えた保存、元の投稿がない結果）。"""
+
     # テストケース: ダミーの結果 2 件を --model fake でやり直し、1 件が一時的な失敗（タイムアウト）になる
     # 期待値: 作り直した件数 1・失敗した件数 1 が表示され、失敗した投稿は未抽出（pending）に戻る。
     #         そのあと画面からの抽出（API）で、その投稿が再び抽出器に渡って抽出される
@@ -219,3 +216,29 @@ class ReextractOutcomeTests(ReextractCommandTestCase):
         with patch("instagram.views.build_extractor", return_value=claude):
             self.assertEqual(self._run(), {"extracted": 1, "remaining": 0})
         self.assertEqual(self._place_names(), {"m1": ["claude:m1"]})
+
+    # テストケース: やり直しで結果を消したあと、作り直す前に、画面からの抽出が同じ投稿を先に確保した
+    # 期待値: その投稿は抽出器に渡されず（二重に費用をかけない）、画面が先に処理した件数 1 が表示される
+    def test_skips_post_claimed_by_the_screen_during_the_run(self):
+        self._extract_with("fake", "m1", "m2")
+
+        class ScreenClaimsSecond(_ModelExtractor):
+            def extract(self, caption: str, username: str):
+                if not self.calls:
+                    # 1 件目を処理している間に、画面からの抽出が m1 を確保する。
+                    CaptionExtraction.objects.create(
+                        media_id="m1",
+                        status=CaptionExtraction.Status.EXTRACTING,
+                        model="claude-haiku-5-5",
+                        prompt_version=1,
+                        claimed_at=timezone.now(),
+                    )
+                return super().extract(caption, username)
+
+        claude = ScreenClaimsSecond("claude-haiku-5-5", label="claude")
+
+        output = self._reextract(claude, "--model", "fake")
+
+        self.assertEqual([caption for caption, _ in claude.calls], ["m2"])
+        self.assertIn("作り直した件数: 1", output)
+        self.assertIn("画面からの抽出が先に処理した件数: 1", output)
