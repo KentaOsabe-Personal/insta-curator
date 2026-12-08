@@ -117,7 +117,7 @@ export default function SavedPage({ tabs, sidebarHeader, extractionVersion }: Pr
 
   return (
     <>
-      <div className="space-y-3 md:sticky md:top-4 md:self-start">
+      <div className="space-y-3 md:sticky md:top-15 md:self-start">
         {sidebarHeader}
         <section
           aria-labelledby="saved-filters-heading"

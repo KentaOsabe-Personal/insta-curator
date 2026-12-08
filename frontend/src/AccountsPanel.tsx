@@ -27,7 +27,28 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : '保存に失敗しました。'
 }
 
+// スマホでアカウント欄をたたんでいるか。投稿を見る邪魔にならないよう、記憶がなければたたんで始める。
+// PC ではサイドバーに常に出すので、この値は使わない。
+const COLLAPSED_STORAGE_KEY = 'insta-curator:accountsCollapsed'
+
+function loadCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSED_STORAGE_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+function storeCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(COLLAPSED_STORAGE_KEY, String(collapsed))
+  } catch {
+    // 保存できなくても、次回たたんだ状態で始まるだけなので無視する。
+  }
+}
+
 export default function AccountsPanel(props: Props) {
+  const [collapsed, setCollapsed] = useState(loadCollapsed)
   const [username, setUsername] = useState('')
   const [lookingUp, setLookingUp] = useState(false)
   const [formError, setFormError] = useState('')
@@ -57,89 +78,110 @@ export default function AccountsPanel(props: Props) {
     setUsername('')
   }
 
+  const toggleCollapsed = () => {
+    const next = !collapsed
+    setCollapsed(next)
+    storeCollapsed(next)
+  }
+
   return (
     <section aria-labelledby="accounts-heading" className="rounded-xl border border-line bg-panel">
-      <div className="border-b border-line p-4">
+      <div className="flex items-center justify-between gap-2 px-4 py-3">
         <h2 id="accounts-heading" className="font-bold">
           「{props.tab.name}」のアカウント（{props.accounts.length}）
         </h2>
-        <p className="mt-1 text-xs text-muted">
-          他のタブに登録済みのアカウントも、このタブに追加できます。
-        </p>
-        <form onSubmit={(event) => void handleSubmit(event)} className="mt-3 space-y-2">
-          <label className="block text-sm">
-            <span className="text-muted">ユーザー名 / プロフィール URL</span>
-            <input
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              placeholder="@ramen_tokyo"
-              autoComplete="off"
-              className="mt-1 w-full rounded-md border border-line px-3 py-2 focus-visible:outline-2 focus-visible:outline-accent"
-            />
-          </label>
-          {formError && (
-            <p role="alert" className="text-sm wrap-anywhere text-danger">
-              {formError}
-            </p>
-          )}
-          <button
-            type="submit"
-            disabled={lookingUp}
-            className="w-full rounded-md border border-accent px-3 py-2 text-sm font-semibold text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
-          >
-            {lookingUp ? '確認中…' : '確認'}
-          </button>
-        </form>
-        {lookup && (
-          <AccountConfirmDialog
-            lookup={lookup}
-            tabName={props.tab.name}
-            onRegister={(memo) => handleRegister(lookup, memo)}
-            onClose={() => setLookup(null)}
-          />
-        )}
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-expanded={!collapsed}
+          aria-controls="accounts-panel-body"
+          className="shrink-0 rounded-md px-2 py-1 text-sm text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-accent md:hidden"
+        >
+          {collapsed ? 'ひらく ▼' : 'たたむ ▲'}
+        </button>
       </div>
 
-      {props.error && (
-        <p role="alert" className="m-4 rounded-md bg-danger-soft p-3 text-sm text-danger">
-          {props.error}
-        </p>
-      )}
+      {/* スマホでたたんでいる間も、入力中のユーザー名やメモ編集の状態を消さないよう、描画したまま隠す。 */}
+      <div id="accounts-panel-body" className={collapsed ? 'hidden md:block' : undefined}>
+        <div className="border-b border-line px-4 pb-4">
+          <p className="text-xs text-muted">
+            他のタブに登録済みのアカウントも、このタブに追加できます。
+          </p>
+          <form onSubmit={(event) => void handleSubmit(event)} className="mt-3 space-y-2">
+            <label className="block text-sm">
+              <span className="text-muted">ユーザー名 / プロフィール URL</span>
+              <input
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                placeholder="@ramen_tokyo"
+                autoComplete="off"
+                className="mt-1 w-full rounded-md border border-line px-3 py-2 focus-visible:outline-2 focus-visible:outline-accent"
+              />
+            </label>
+            {formError && (
+              <p role="alert" className="text-sm wrap-anywhere text-danger">
+                {formError}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={lookingUp}
+              className="w-full rounded-md border border-accent px-3 py-2 text-sm font-semibold text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+            >
+              {lookingUp ? '確認中…' : '確認'}
+            </button>
+          </form>
+          {lookup && (
+            <AccountConfirmDialog
+              lookup={lookup}
+              tabName={props.tab.name}
+              onRegister={(memo) => handleRegister(lookup, memo)}
+              onClose={() => setLookup(null)}
+            />
+          )}
+        </div>
 
-      <ul className="divide-y divide-line">
-        <li>
-          <button
-            type="button"
-            onClick={() => props.onSelect(null)}
-            aria-pressed={props.selectedAccountId === null}
-            className="w-full px-4 py-2 text-left text-sm hover:bg-accent-soft aria-pressed:bg-accent-soft aria-pressed:font-semibold"
-          >
-            すべての投稿
-          </button>
-        </li>
-        {props.accounts.map((account) => (
-          <AccountRow
-            key={account.id}
-            account={account}
-            otherTabNames={props.tabs
-              .filter((tab) => tab.id !== props.tab.id && account.tabIds.includes(tab.id))
-              .map((tab) => tab.name)}
-            selected={props.selectedAccountId === account.id}
-            fetchingThis={props.fetchingAccountId === account.id}
-            fetching={props.fetching}
-            onSelect={() => props.onSelect(account.id)}
-            onToggleActive={() => void props.onToggleActive(account)}
-            onUpdateMemo={(value) => props.onUpdateMemo(account, value)}
-            onRemove={() => props.onRemove(account)}
-            onFetch={() => props.onFetch(account)}
-          />
-        ))}
-      </ul>
-      {props.accounts.length === 0 && (
-        <p className="p-4 text-sm text-muted">
-          このタブにはまだアカウントがありません。気になるアカウントを登録してください。
-        </p>
-      )}
+        {props.error && (
+          <p role="alert" className="m-4 rounded-md bg-danger-soft p-3 text-sm text-danger">
+            {props.error}
+          </p>
+        )}
+
+        <ul className="divide-y divide-line">
+          <li>
+            <button
+              type="button"
+              onClick={() => props.onSelect(null)}
+              aria-pressed={props.selectedAccountId === null}
+              className="w-full px-4 py-2 text-left text-sm hover:bg-accent-soft aria-pressed:bg-accent-soft aria-pressed:font-semibold"
+            >
+              すべての投稿
+            </button>
+          </li>
+          {props.accounts.map((account) => (
+            <AccountRow
+              key={account.id}
+              account={account}
+              otherTabNames={props.tabs
+                .filter((tab) => tab.id !== props.tab.id && account.tabIds.includes(tab.id))
+                .map((tab) => tab.name)}
+              selected={props.selectedAccountId === account.id}
+              fetchingThis={props.fetchingAccountId === account.id}
+              fetching={props.fetching}
+              onSelect={() => props.onSelect(account.id)}
+              onToggleActive={() => void props.onToggleActive(account)}
+              onUpdateMemo={(value) => props.onUpdateMemo(account, value)}
+              onRemove={() => props.onRemove(account)}
+              onFetch={() => props.onFetch(account)}
+            />
+          ))}
+        </ul>
+        {props.accounts.length === 0 && (
+          <p className="p-4 text-sm text-muted">
+            このタブにはまだアカウントがありません。気になるアカウントを登録してください。
+          </p>
+        )}
+      </div>
     </section>
   )
 }

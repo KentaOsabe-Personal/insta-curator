@@ -1,5 +1,8 @@
-import { useState } from 'react'
-import type { SubmitEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
+import TabDialog from './TabDialog'
+import type { TabDialogState } from './TabDialog'
+import TabMenu from './TabMenu'
 import type { Tab } from './tabsDto'
 
 type Props = {
@@ -14,212 +17,186 @@ type Props = {
   onDelete: (tab: Tab) => Promise<void>
 }
 
-// window.prompt / confirm はアプリ内ブラウザなどで無効化されていることがあるため、すべて画面内で入力・確認する。
-type Mode = 'idle' | 'creating' | 'renaming' | 'confirmingDelete'
+// スマホでタブを長押ししたとみなすまでの時間（ms）と、長押しをやめたとみなす指のずれ（px）
+const LONG_PRESS_MS = 500
+const LONG_PRESS_SLOP = 10
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '保存に失敗しました。'
-}
+type Menu = { tab: Tab; anchor: DOMRect }
+type Press = { x: number; y: number; timer: number }
 
 export default function TabBar(props: Props) {
-  const [mode, setMode] = useState<Mode>('idle')
-  const [draft, setDraft] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  // アカウントがあるため削除できなかったタブ。空になる・別タブへ移ると表示が自然に消える。
-  const [blockedTabId, setBlockedTabId] = useState<number | null>(null)
-  const selected = props.tabs.find((tab) => tab.id === props.selectedTabId) ?? null
-  const showBlockedMessage =
-    selected !== null && selected.id === blockedTabId && selected.accountCount > 0
+  // window.prompt / confirm はアプリ内ブラウザなどで無効化されていることがあるため、すべて画面内で入力・確認する。
+  const [dialog, setDialog] = useState<TabDialogState | null>(null)
+  const [menu, setMenu] = useState<Menu | null>(null)
+  const pressRef = useRef<Press | null>(null)
+  // 長押しでメニューを開いたタブ。指を離したときのクリックでタブが切り替わらないようにする。
+  const longPressedTabIdRef = useRef<number | null>(null)
 
-  const changeMode = (next: Mode) => {
-    setMode(next)
-    setError('')
-    setBlockedTabId(null)
-    setDraft(next === 'renaming' && selected ? selected.name : '')
+  // タブが多くて横スクロールしているとき、選んだタブ（新しく作ったタブを含む）が隠れないように寄せる。
+  const navRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const active = navRef.current?.querySelector('[aria-current="page"]')
+    active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [props.selectedTabId, props.savedOpen, props.tabs])
+
+  const openMenu = (tab: Tab, button: HTMLElement) => {
+    setMenu({ tab, anchor: button.getBoundingClientRect() })
   }
 
-  const run = async (action: () => Promise<void>) => {
-    setSaving(true)
-    setError('')
-    try {
-      await action()
-      setMode('idle')
-      setDraft('')
-    } catch (caught) {
-      setError(errorMessage(caught))
-    } finally {
-      setSaving(false)
+  const cancelPress = () => {
+    if (pressRef.current) {
+      window.clearTimeout(pressRef.current.timer)
+      pressRef.current = null
     }
   }
 
-  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const name = draft.trim()
-    if (name === '') {
-      setError('タブ名を入力してください。')
+  // PC の右クリックは contextmenu で受ける。iOS の Safari は長押しで contextmenu を出さないので、
+  // タッチ（とペン）は押している時間を自分で測る。
+  const startPress = (event: PointerEvent<HTMLButtonElement>, tab: Tab) => {
+    longPressedTabIdRef.current = null
+    cancelPress()
+    if (event.pointerType === 'mouse') {
       return
     }
-    if (mode === 'creating') {
-      void run(() => props.onCreate(name))
-    } else if (mode === 'renaming' && selected) {
-      void run(() => props.onRename(selected, name))
+    const button = event.currentTarget
+    const timer = window.setTimeout(() => {
+      pressRef.current = null
+      longPressedTabIdRef.current = tab.id
+      openMenu(tab, button)
+    }, LONG_PRESS_MS)
+    pressRef.current = { x: event.clientX, y: event.clientY, timer }
+  }
+
+  const movePress = (event: PointerEvent<HTMLButtonElement>) => {
+    const press = pressRef.current
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_SLOP) {
+      cancelPress()
     }
   }
 
-  const requestDelete = () => {
-    if (!selected) {
-      return
+  // 押している途中で画面から消えたときに、あとからメニューが開かないようにする。
+  useEffect(
+    () => () => {
+      if (pressRef.current) {
+        window.clearTimeout(pressRef.current.timer)
+      }
+    },
+    [],
+  )
+
+  const requestDelete = (tab: Tab) => {
+    if (tab.accountCount > 0) {
+      setDialog({
+        kind: 'notice',
+        message: `「${tab.name}」にはアカウントが登録されているため削除できません。先にアカウントを外してください。`,
+      })
+    } else if (props.tabs.length <= 1) {
+      setDialog({ kind: 'notice', message: '最後のタブは削除できません。' })
+    } else {
+      setDialog({ kind: 'confirmingDelete', tab })
     }
-    if (selected.accountCount > 0) {
-      changeMode('idle')
-      setBlockedTabId(selected.id)
-      return
-    }
-    if (props.tabs.length <= 1) {
-      changeMode('idle')
-      setError('最後のタブは削除できません。')
-      return
-    }
-    changeMode('confirmingDelete')
   }
 
+  // 選択中の印は、スマホ（画面下部）ではバーの上端、PC（画面上部）では下端に付ける。
+  const tabClass = (active: boolean) =>
+    `shrink-0 border-y-2 border-transparent px-3 text-sm whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+      active
+        ? 'border-t-accent font-semibold text-accent md:border-t-transparent md:border-b-accent'
+        : 'text-muted hover:text-ink'
+    }`
+
+  // タブの切り替えは下までスクロールしたあとでも使うため、タブの行は常に画面に出しておく。
+  // スマホでは親指の届く画面下部に固定し（App 側で、その高さぶん下に余白を取る）、PC では画面上部に固定する。
+  // 上部に固定する行は、ページ全体の高さを持つ親の直下に置かないと途中で一緒に流れてしまう。
+  // TabBar はこの行だけを描き、ダイアログとメニューは最前面に出るので、親の直下に置ける。
+  // PC での高さは h-11 で固定する（サイドバーの md:top-15 はこの高さに合わせている）。
   return (
-    <div className="border-b border-line bg-panel">
-      <div className="mx-auto max-w-6xl px-4">
-        <div className="flex flex-wrap items-end gap-x-1 gap-y-2 pt-2">
-          <nav aria-label="タブ" className="-mb-px flex flex-wrap gap-1">
-            {props.tabs.map((tab) => {
-              const active = !props.savedOpen && tab.id === props.selectedTabId
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    changeMode('idle')
-                    props.onSelect(tab.id)
-                  }}
-                  aria-current={active ? 'page' : undefined}
-                  className={`rounded-t-lg border border-b-0 px-4 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent ${
-                    active
-                      ? 'border-line bg-surface font-semibold text-accent'
-                      : 'border-transparent text-muted hover:text-ink'
-                  }`}
-                >
-                  {tab.name}
-                  <span className="ml-1 text-xs text-muted">{tab.accountCount}</span>
-                </button>
-              )
-            })}
-          </nav>
-          {mode !== 'creating' && (
-            <button
-              type="button"
-              onClick={() => changeMode('creating')}
-              className="mb-1 rounded-full px-3 py-1 text-sm text-accent hover:bg-accent-soft focus-visible:outline-2 focus-visible:outline-accent"
-            >
-              ＋ タブを追加
-            </button>
-          )}
-          <div className="ml-auto flex items-end gap-3">
-            {selected && !props.savedOpen && mode === 'idle' && (
-              <div className="mb-1 flex gap-3 text-xs">
-                <button
-                  type="button"
-                  onClick={() => changeMode('renaming')}
-                  className="text-muted hover:underline"
-                >
-                  タブ名を変更
-                </button>
-                <button
-                  type="button"
-                  onClick={requestDelete}
-                  className="text-danger hover:underline"
-                >
-                  タブを削除
-                </button>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                changeMode('idle')
-                props.onOpenSaved()
-              }}
-              aria-current={props.savedOpen ? 'page' : undefined}
-              className={`-mb-px rounded-t-lg border border-b-0 px-4 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent ${
-                props.savedOpen
-                  ? 'border-line bg-surface font-semibold text-accent'
-                  : 'border-transparent text-muted hover:text-ink'
-              }`}
-            >
-              <span aria-hidden="true">★ </span>保存済み
-            </button>
-          </div>
-        </div>
-
-        {(mode === 'creating' || mode === 'renaming') && (
-          <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-2 py-2">
-            <label className="text-sm">
-              <span className="sr-only">
-                {mode === 'creating' ? '新しいタブの名前' : 'タブの新しい名前'}
-              </span>
-              <input
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder={mode === 'creating' ? 'ファッション など' : ''}
-                maxLength={30}
-                autoFocus
-                className="w-48 rounded-md border border-line px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-accent"
-              />
-            </label>
-            <button
-              type="submit"
-              disabled={saving}
-              className="rounded-md bg-accent px-3 py-1.5 text-sm font-semibold text-white hover:bg-accent-strong disabled:opacity-60"
-            >
-              {saving ? '保存中…' : mode === 'creating' ? '作成' : '変更'}
-            </button>
-            <button
-              type="button"
-              onClick={() => changeMode('idle')}
-              disabled={saving}
-              className="rounded-md px-3 py-1.5 text-sm text-muted hover:underline"
-            >
-              取消
-            </button>
-          </form>
-        )}
-
-        {mode === 'confirmingDelete' && selected && (
-          <div role="alert" className="flex flex-wrap items-center gap-2 py-2 text-sm">
-            <span>「{selected.name}」タブを削除しますか？</span>
-            <button
-              type="button"
-              onClick={() => void run(() => props.onDelete(selected))}
-              disabled={saving}
-              className="rounded-md bg-danger px-3 py-1.5 font-semibold text-white disabled:opacity-60"
-            >
-              {saving ? '削除中…' : '削除する'}
-            </button>
-            <button
-              type="button"
-              onClick={() => changeMode('idle')}
-              disabled={saving}
-              className="rounded-md px-3 py-1.5 text-muted hover:underline"
-            >
-              取消
-            </button>
-          </div>
-        )}
-
-        {(error || showBlockedMessage) && (
-          <p role="alert" className="pb-2 text-sm text-danger">
-            {error ||
-              'アカウントが登録されているタブは削除できません。先にアカウントを外してください。'}
-          </p>
-        )}
+    <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-panel pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:sticky md:top-0 md:bottom-auto md:border-t-0 md:border-b md:p-0">
+      <div className="mx-auto flex h-12 max-w-6xl items-stretch gap-2 px-4 md:h-11">
+        <nav
+          ref={navRef}
+          aria-label="タブ"
+          className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto [scrollbar-width:none]"
+        >
+          {props.tabs.map((tab) => {
+            const active = !props.savedOpen && tab.id === props.selectedTabId
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                title="右クリックでタブ名の変更・削除"
+                onClick={() => {
+                  if (longPressedTabIdRef.current === tab.id) {
+                    longPressedTabIdRef.current = null
+                    return
+                  }
+                  props.onSelect(tab.id)
+                }}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  cancelPress()
+                  openMenu(tab, event.currentTarget)
+                }}
+                onPointerDown={(event) => startPress(event, tab)}
+                onPointerMove={movePress}
+                onPointerUp={cancelPress}
+                onPointerCancel={cancelPress}
+                onPointerLeave={cancelPress}
+                aria-current={active ? 'page' : undefined}
+                // 長押しで文字の選択や iOS のリンクメニューが出ないようにする。
+                // 選んだタブへ横スクロールで寄せるとき、右端の＋に隠れないよう余白（scroll-mr）を取る。
+                className={`scroll-mr-12 select-none [-webkit-touch-callout:none] ${tabClass(active)}`}
+              >
+                {tab.name}
+                <span className="ml-1 text-xs text-muted">{tab.accountCount}</span>
+              </button>
+            )
+          })}
+          {/* タブの右に置く。タブが多くて入りきらないときは、横スクロールの右端に貼り付けて常に見せる。 */}
+          <button
+            type="button"
+            onClick={() => setDialog({ kind: 'creating' })}
+            aria-label="タブを追加"
+            title="タブを追加"
+            className="sticky right-0 shrink-0 bg-panel px-3 text-lg leading-none text-accent hover:text-accent-strong focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+          >
+            ＋
+          </button>
+        </nav>
+        <button
+          type="button"
+          onClick={props.onOpenSaved}
+          aria-current={props.savedOpen ? 'page' : undefined}
+          className={`border-l border-l-line pl-3 ${tabClass(props.savedOpen)}`}
+        >
+          <span aria-hidden="true">★ </span>保存済み
+        </button>
       </div>
+
+      {menu && (
+        <TabMenu
+          tab={menu.tab}
+          anchor={menu.anchor}
+          onRename={() => {
+            setMenu(null)
+            setDialog({ kind: 'renaming', tab: menu.tab })
+          }}
+          onDelete={() => {
+            setMenu(null)
+            requestDelete(menu.tab)
+          }}
+          onClose={() => setMenu(null)}
+        />
+      )}
+      {dialog && (
+        <TabDialog
+          state={dialog}
+          onClose={() => setDialog(null)}
+          onCreate={props.onCreate}
+          onRename={props.onRename}
+          onDelete={props.onDelete}
+        />
+      )}
     </div>
   )
 }
