@@ -113,13 +113,18 @@ iOS の「ショートカット」アプリ → GitHub API → GitHub Actions �
 - ワークフローには `concurrency` を付け、`apply` が同時に走らないようにする。
 - iPhone には、このリポジトリの Actions の実行だけに権限を絞った fine-grained token を置く。
 - state は S3 に置き、S3 のネイティブのロック（Terraform 1.10 以降の `use_lockfile`）を使う。DynamoDB はいらない。
+- Terraform のルートモジュールは 2 つに分ける。`infra/bootstrap`（state のバケット、OIDC、IAM ロール。手で `apply` する。state のキーは `bootstrap/terraform.tfstate`）と、ステップ 3 以降のリソースを置くもの（state のキーは `app/terraform.tfstate`）。`enabled` の切り替えで、state のバケットや Actions のロールに触れないようにするため。
+- Actions のロールの権限は、今は state の `app/` の読み書きだけ。ステップ 3〜6 でリソースを足すたびに、そのステップで要る権限を `infra/bootstrap` に足して、手で `apply` する。`app` の `apply` は state にあるリソースをすべて読み直すので、常設のリソースの読み取りも要る。ロールは、起動・停止とデプロイで 1 つを共有する。
+- state のバケット名と、ロールの ARN（アカウント ID を含む）は、コードに書かない。手元は gitignore した `backend.hcl`、Actions は Secrets（`TF_STATE_BUCKET`、`AWS_ROLE_ARN`）で渡す。
 
 ### public のリポジトリで Actions を動かす
 
 public のリポジトリでは、Actions のログを誰でも読める。`terraform` の出力には、CloudFront のドメインや、ARN に含まれる AWS のアカウント ID が出る。
 
 - `plan` と `apply` の出力はログに出さず、成功したか失敗したかの 1 行だけを出す。
-- IAM ロールの信頼ポリシーは、このリポジトリの `main` ブランチからの実行だけに絞る（`sub` を `repo:<owner>/insta-curator:ref:refs/heads/main` にする）。fork からの PR では AWS に入れない。
+- IAM ロールの信頼ポリシーは、このリポジトリの `main` ブランチからの実行だけに絞る。fork からの PR では AWS に入れない。
+  - このリポジトリは 2026-07-15 より後に作ったので、`sub` は owner と repo の ID を含む不変の形式になる（`repo:KentaOsabe-Personal@277162837/insta-curator@1459782959:ref:refs/heads/main`）。名前だけの形式では合わない。
+  - ワークフローのジョブに `environment:` を付けると、`sub` が `repo:...:environment:<name>` に変わって合わなくなる。`environment:` は使わない。
 - 秘密情報はコードと state に書かない（SSM Parameter Store と KeyValueStore に、CLI で入れる）。
 
 ### デプロイ
@@ -196,7 +201,7 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
 ## 実装ステップ
 
 1. **アプリ側の変更**：本番用イメージ、gunicorn、`ALLOWED_HOSTS`、保存画像の Storage API、DB の接続タイムアウト、トークンの文言。ローカルの compose で動作を確かめる
-2. **Terraform の準備**：state 用の S3 バケット、GitHub Actions の OIDC と IAM ロール（手で一度だけ `apply`）
+2. **Terraform の準備**：state 用の S3 バケット、GitHub Actions の OIDC と IAM ロール（手で一度だけ `apply`）。`infra/bootstrap`。手順は `infra/bootstrap/README.md`。CI に `terraform fmt -check` と `validate` を足す
 3. **常設のリソース**：VPC（S3 のゲートウェイエンドポイントを含む）、S3（フロントと保存画像）、CloudFront（フロントだけ）、Basic 認証の CloudFront Functions と KeyValueStore、ECR、Aurora、SSM、AWS Budgets
 4. **デプロイのワークフロー**（GitHub Actions。`main` に入ったら動く）
    - バックエンド：ARM のイメージをビルドして ECR に push する

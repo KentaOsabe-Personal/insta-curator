@@ -13,3 +13,12 @@ dist/
 
 # 保存した投稿の画像（Docker の外で動かしたとき）
 backend/saved-images/
+
+# terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+backend.hcl
+override.tf
+*_override.tf
