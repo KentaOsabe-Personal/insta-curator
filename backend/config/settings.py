@@ -33,6 +33,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Host を確かめる CommonMiddleware より前に置く（health/middleware.py）。
+    "health.middleware.HealthCheckMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
@@ -48,7 +50,14 @@ DATABASES = {
         "NAME": os.environ.get("MYSQL_DATABASE", "insta_curator"),
         "USER": os.environ.get("MYSQL_USER", "insta_curator"),
         "PASSWORD": os.environ.get("MYSQL_PASSWORD", ""),
-        "OPTIONS": {"charset": "utf8mb4"},
+        "OPTIONS": {
+            "charset": "utf8mb4",
+            # Aurora Serverless v2 は 0 ACU で止まっていると、接続を受けてから再開する。再開には
+            # ふつう約 15 秒、24 時間を超えて止まっていると 30 秒以上かかるので、それより長く待つ。
+            "connect_timeout": _env_int("MYSQL_CONNECT_TIMEOUT_SECONDS", 60),
+        },
+        # 接続はリクエストごとに閉じる（既定の 0 のまま）。開きっぱなしだと Aurora が止まらない。
+        "CONN_MAX_AGE": 0,
     }
 }
 
