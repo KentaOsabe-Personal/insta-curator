@@ -43,9 +43,10 @@ data "aws_iam_policy_document" "github_actions_trust" {
   }
 }
 
+# IAM の description には日本語を使えない（ASCII と Latin-1 だけ）
 resource "aws_iam_role" "github_actions" {
   name                 = "insta-curator-github-actions"
-  description          = "GitHub Actions (main) が terraform apply とデプロイに使う"
+  description          = "Used by GitHub Actions on main for terraform apply and deploys"
   assume_role_policy   = data.aws_iam_policy_document.github_actions_trust.json
   max_session_duration = 3600
 }
