@@ -1,0 +1,7 @@
+# イメージに入れないもの（本番用のイメージは COPY . . でソースを入れる）
+__pycache__/
+*.pyc
+.ruff_cache/
+saved-images/
+Dockerfile
+.dockerignore

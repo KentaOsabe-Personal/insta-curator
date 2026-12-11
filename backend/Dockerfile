@@ -1,4 +1,5 @@
-FROM python:3.14-slim
+# base: 本番と開発に共通の部分。mysqlclient のビルドに必要なものを入れる。
+FROM python:3.14-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
@@ -9,10 +10,40 @@ RUN apt-get update \
     && apt-get install --no-install-recommends -y default-libmysqlclient-dev build-essential pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt requirements-dev.txt ./
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+# dev: ローカルの compose で使う（compose.yaml の target）。ruff などの開発用の道具も入れる。
+FROM base AS dev
+
+COPY requirements-dev.txt ./
 RUN pip install --no-cache-dir -r requirements-dev.txt
 
 COPY . .
 
 EXPOSE 8000
 CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+
+# prod: AWS の ECS で動かす本番用のイメージ。ARM（Graviton）向けにビルドする。
+# migrate は起動時に実行せず、起動のたびに単発のタスクで実行する（docs/plan/aws-on-demand.md）。
+FROM base AS prod
+
+ENV DJANGO_DEBUG=false
+
+COPY . .
+
+# gunicorn は control server のソケットをホームディレクトリに作るので、ホームを作る。
+RUN useradd --system --create-home app
+USER app
+
+EXPOSE 8000
+# gthread で 1 プロセスに複数のスレッドを持ち、動画の中継（長く続くレスポンス）が
+# ほかのリクエストを止めないようにする。抽出の API は 1 回で最大 10 件（1 件 30 秒まで）を
+# 同期で抽出するので、ワーカーのタイムアウトはそれより長くする。
+CMD ["gunicorn", "config.wsgi:application", \
+     "--bind", "0.0.0.0:8000", \
+     "--worker-class", "gthread", \
+     "--workers", "2", \
+     "--threads", "8", \
+     "--timeout", "360", \
+     "--access-logfile", "-"]
