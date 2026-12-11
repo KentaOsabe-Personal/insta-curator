@@ -33,3 +33,9 @@ variable "app_state_key_prefix" {
   type        = string
   default     = "app/"
 }
+
+variable "app_name" {
+  description = "infra/app のリソースの名前の接頭辞（infra/app の var.name と合わせる）"
+  type        = string
+  default     = "insta-curator"
+}

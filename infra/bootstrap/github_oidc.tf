@@ -51,7 +51,7 @@ resource "aws_iam_role" "github_actions" {
   max_session_duration = 3600
 }
 
-# 今は state の読み書きだけ。ステップ 3〜6 でリソースが増えるたびに、必要な権限をここに足す。
+# state の読み書き。ステップ 3〜6 でリソースが増えるたびに、必要な権限をこのファイルに足す。
 # bootstrap の state（このロール自身の定義）には触らせない。
 data "aws_iam_policy_document" "github_actions_tfstate" {
   # 一覧で見えるのはキーの名前だけ。init がワークスペースを探すときの接頭辞に左右されないよう、条件は付けない
@@ -77,4 +77,66 @@ resource "aws_iam_role_policy" "github_actions_tfstate" {
   name   = "terraform-state"
   role   = aws_iam_role.github_actions.id
   policy = data.aws_iam_policy_document.github_actions_tfstate.json
+}
+
+# infra/app の常設のリソース（ステップ 3）を読む権限。起動・停止の apply は state にあるリソースを
+# すべて読み直すので要る。常設のリソースを変えるのは手元からの apply だけなので、書き込みは付けない。
+# Describe と List の多くはリソースを絞れないので "*" にする。
+data "aws_iam_policy_document" "github_actions_read_app" {
+  statement {
+    sid = "ReadAppResources"
+    actions = [
+      "ec2:Describe*",
+      "rds:Describe*",
+      "rds:ListTagsForResource",
+      "cloudfront:Describe*",
+      "cloudfront:Get*",
+      "cloudfront:List*",
+      "ecr:DescribeRepositories",
+      "ecr:GetLifecyclePolicy",
+      "ecr:GetRepositoryPolicy",
+      "ecr:ListTagsForResource",
+      "logs:DescribeLogGroups",
+      "logs:ListTagsForResource",
+      "logs:ListTagsLogGroup",
+      "ssm:DescribeParameters",
+      "budgets:ViewBudget",
+      "budgets:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
+  # バケットの設定だけを読む（オブジェクトは読まない）。state のバケットは名前が違うので含まれない
+  statement {
+    sid = "ReadAppBuckets"
+    actions = [
+      "s3:GetBucket*",
+      "s3:GetAccelerateConfiguration",
+      "s3:GetEncryptionConfiguration",
+      "s3:GetLifecycleConfiguration",
+      "s3:GetReplicationConfiguration",
+    ]
+    resources = [
+      "arn:aws:s3:::${var.app_name}-frontend-*",
+      "arn:aws:s3:::${var.app_name}-saved-images-*",
+    ]
+  }
+
+  # SSM のパラメータの設定を読む。値は write-only で書くので Terraform は使わないが、
+  # 読み直しで GetParameter を呼ぶ
+  statement {
+    sid = "ReadAppParameters"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+      "ssm:ListTagsForResource",
+    ]
+    resources = ["arn:aws:ssm:${var.region}:*:parameter/${var.app_name}/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_actions_read_app" {
+  name   = "read-app-resources"
+  role   = aws_iam_role.github_actions.id
+  policy = data.aws_iam_policy_document.github_actions_read_app.json
 }

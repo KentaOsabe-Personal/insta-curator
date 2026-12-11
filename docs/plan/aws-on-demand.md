@@ -114,7 +114,7 @@ iOS の「ショートカット」アプリ → GitHub API → GitHub Actions �
 - iPhone には、このリポジトリの Actions の実行だけに権限を絞った fine-grained token を置く。
 - state は S3 に置き、S3 のネイティブのロック（Terraform 1.10 以降の `use_lockfile`）を使う。DynamoDB はいらない。
 - Terraform のルートモジュールは 2 つに分ける。`infra/bootstrap`（state のバケット、OIDC、IAM ロール。手で `apply` する。state のキーは `bootstrap/terraform.tfstate`）と、ステップ 3 以降のリソースを置くもの（state のキーは `app/terraform.tfstate`）。`enabled` の切り替えで、state のバケットや Actions のロールに触れないようにするため。
-- Actions のロールの権限は、今は state の `app/` の読み書きだけ。ステップ 3〜6 でリソースを足すたびに、そのステップで要る権限を `infra/bootstrap` に足して、手で `apply` する。`app` の `apply` は state にあるリソースをすべて読み直すので、常設のリソースの読み取りも要る。ロールは、起動・停止とデプロイで 1 つを共有する。
+- Actions のロールの権限は、state の `app/` の読み書きと、ステップ 3 の常設のリソースの読み取り。常設のリソースを変えるのは手元からの `apply` だけにし、書き込みの権限は付けない。ステップ 3〜6 でリソースを足すたびに、そのステップで要る権限を `infra/bootstrap` に足して、手で `apply` する。`app` の `apply` は state にあるリソースをすべて読み直すので、常設のリソースの読み取りも要る。ロールは、起動・停止とデプロイで 1 つを共有する。
 - state のバケット名と、ロールの ARN（アカウント ID を含む）は、コードに書かない。手元は gitignore した `backend.hcl`、Actions は Secrets（`TF_STATE_BUCKET`、`AWS_ROLE_ARN`）で渡す。
 
 ### public のリポジトリで Actions を動かす
@@ -148,6 +148,10 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
 ### 秘密情報
 
 `IG_ACCESS_TOKEN`、`ANTHROPIC_API_KEY`、`DJANGO_SECRET_KEY`、DB のパスワードは、SSM Parameter Store から ECS のタスク定義に渡す。
+
+- パラメータの名前は `/insta-curator/<環境変数の名前>`（`IG_USER_ID` も入れる）。
+- DB のパスワードと `DJANGO_SECRET_KEY` は、最初の `apply` で Terraform がランダムに作り、Aurora と SSM に write-only の引数（`master_password_wo`、`value_wo`）で渡す。state には残らない（Terraform 1.11 以降）。
+- `IG_USER_ID`、`IG_ACCESS_TOKEN`、`ANTHROPIC_API_KEY` は、Terraform が仮の値でパラメータを作り、本当の値を CLI で上書きする。
 
 - Instagram の長期トークンは約 60 日ごとに発行し直し、`aws ssm put-parameter --overwrite` で書き換える。次に起動したタスクから新しい値を使う（起動中なら ECS のサービスを更新する）。
 - 期限が近いときの警告と、期限切れのエラー文は「.env を更新」と言っているので、AWS でも通じる文言に直す。
@@ -196,13 +200,13 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
 - 止め忘れると、1 日で約 $3.8、1 か月で約 $115 かかる。
 - Anthropic API の費用は別（1 投稿あたり約 $0.0004）。
 - GitHub Actions：リポジトリが public なので、実行時間は無料。
-- AWS Budgets で、月の予算（たとえば 2,000 円）を超えそうなときにメールで通知する。
+- AWS Budgets で、月の予算（$13 ≒ 2,000 円）を超えそうなときにメールで通知する。予算は USD で決める。無料プランのクレジットで相殺されると通知が来ないので、クレジットを引く前の額で見る。
 
 ## 実装ステップ
 
 1. **アプリ側の変更**：本番用イメージ、gunicorn、`ALLOWED_HOSTS`、保存画像の Storage API、DB の接続タイムアウト、トークンの文言。ローカルの compose で動作を確かめる
 2. **Terraform の準備**：state 用の S3 バケット、GitHub Actions の OIDC と IAM ロール（手で一度だけ `apply`）。`infra/bootstrap`。手順は `infra/bootstrap/README.md`。CI に `terraform fmt -check` と `validate` を足す
-3. **常設のリソース**：VPC（S3 のゲートウェイエンドポイントを含む）、S3（フロントと保存画像）、CloudFront（フロントだけ）、Basic 認証の CloudFront Functions と KeyValueStore、ECR、Aurora、SSM、AWS Budgets
+3. **常設のリソース**：VPC（S3 のゲートウェイエンドポイントを含む）、S3（フロントと保存画像）、CloudFront（フロントだけ）、Basic 認証の CloudFront Functions と KeyValueStore、ECR、Aurora、SSM、AWS Budgets。`infra/app`。手順は `infra/app/README.md`。ECS のタスクのセキュリティグループ（Aurora が参照する）とロググループも、ここで常設で作る
 4. **デプロイのワークフロー**（GitHub Actions。`main` に入ったら動く）
    - バックエンド：ARM のイメージをビルドして ECR に push する
    - フロント：`npm run build` の成果物を S3 に同期し、CloudFront のキャッシュを消す
