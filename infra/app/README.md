@@ -65,22 +65,22 @@ export AWS_PROFILE=insta-curator
    terraform apply
    ```
 
-3. Basic 認証の ID とパスワードを KeyValueStore に入れる。パスワードはコマンドの中でランダムに作り（`openssl rand -hex 24`）、画面には出さずクリップボードにだけコピーする。パスワード管理アプリに貼って保存し、Safari にも覚えさせる。最後に、認証が通ることを `curl` で確かめる（フロントのバケットはまだ空なので、通ると `403` になる）
+3. Basic 認証の ID とパスワードを KeyValueStore に入れる。ID とパスワードは自分で決める（パスワードは長めにする）。`Password:` と出たら打つか貼り付けて Enter。最後に `curl` で認証が通ることを確かめる（フロントのバケットはまだ空なので、通ると `403` になる）
 
    ```bash
    BASIC_USER=<ID>
+   printf 'Password: '; read -r BASIC_PASSWORD
+   BASIC_PASSWORD="$(printf '%s' "$BASIC_PASSWORD" | sed $'s/\x1b\\[20[01]~//g')"
    KVS_ARN="$(terraform output -raw basic_auth_kvs_arn)"
    ETAG="$(aws cloudfront-keyvaluestore describe-key-value-store --kvs-arn "$KVS_ARN" --query ETag --output text)"
-   BASIC_PASSWORD="$(openssl rand -hex 24)"
    aws cloudfront-keyvaluestore put-key --kvs-arn "$KVS_ARN" --if-match "$ETAG" --key basic-auth \
-     --value "$(printf '%s:%s' "$BASIC_USER" "$BASIC_PASSWORD" | base64)" --query ItemCount \
-     && printf '%s' "$BASIC_PASSWORD" | pbcopy
+     --value "$(printf '%s:%s' "$BASIC_USER" "$BASIC_PASSWORD" | base64)" --query ItemCount
    sleep 10
    curl -s -o /dev/null -w '%{http_code}\n' -u "$BASIC_USER:$BASIC_PASSWORD" "https://$(terraform output -raw cloudfront_domain)/"
    unset BASIC_PASSWORD
    ```
 
-   パスワードを貼り付けて入れる方法は使わない。ターミナルが貼り付けの前後に付ける制御文字（bracketed paste）まで値に入り、認証が通らなくなる。値を変えるときも同じ手順でよい（`put-key` は上書きする）。
+   3 行目の `sed` は、貼り付けたときにターミナルが前後に付ける制御文字（bracketed paste）を取り除く。これが値に入ると認証が通らない。値を変えるときも同じ手順でよい（`put-key` は上書きする）。
 
 4. Instagram と Anthropic の値を、ローカルの `.env` から SSM に入れる（値は画面に出さない。`.env` の値は引用符なしで書いてある前提）
 
@@ -93,7 +93,7 @@ export AWS_PROFILE=insta-curator
    unset value
    ```
 
-   トークンも貼り付けて入れない（手順 3 と同じ理由）。
+   トークンは貼り付けて入れない（貼り付けたときの制御文字が値に入るため）。
 
 5. 認証なしでは 401 になることを確かめる
 
