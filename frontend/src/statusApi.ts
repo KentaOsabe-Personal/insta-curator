@@ -66,12 +66,12 @@ export function describeTokenWarning(
       ? null
       : expiresAt.getTime() - now.getTime()
   if (!token.isValid || (remaining !== null && remaining <= 0)) {
-    return 'アクセストークンが無効か期限切れです。.env の IG_ACCESS_TOKEN を更新してください。'
+    return 'アクセストークンが無効か期限切れです。IG_ACCESS_TOKEN（ローカルは .env、AWS は SSM Parameter Store）を更新してください。'
   }
   if (expiresAt === null || remaining === null || remaining > TOKEN_WARNING_DAYS * DAY) {
     return null
   }
-  return `アクセストークンの有効期限が近づいています（${formatDate(expiresAt)} まで、あと${Math.ceil(remaining / DAY)}日）。長期トークンを再発行して .env の IG_ACCESS_TOKEN を更新してください。`
+  return `アクセストークンの有効期限が近づいています（${formatDate(expiresAt)} まで、あと${Math.ceil(remaining / DAY)}日）。長期トークンを再発行して、IG_ACCESS_TOKEN（ローカルは .env、AWS は SSM Parameter Store）を更新してください。`
 }
 
 export async function getStatus(signal?: AbortSignal): Promise<AppStatus> {

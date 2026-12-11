@@ -3,14 +3,16 @@
 「保存」は利用者があとで見返すために投稿を手元に残すことで、DB への書き込み（取得）とは呼び分ける。
 """
 
-import shutil
-from pathlib import Path
+import logging
 
-from django.conf import settings
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db import IntegrityError, transaction
 
 from .image_downloader import DownloadedImage, ImageDownloader, ImageDownloadError
 from .models import Post, SavedPost, Tab
+
+logger = logging.getLogger(__name__)
 
 
 class SaveError(Exception):
@@ -73,9 +75,14 @@ def save_post(post: Post, tab: Tab, downloader: ImageDownloader) -> SavedPost:
 
 def unsave(saved: SavedPost) -> None:
     """保存を解除し、ダウンロードした画像も消す。"""
-    directory = _images_dir(saved)
+    # 削除すると pk が None になるので、先に画像の置き場所を決めておく。
+    prefix = _images_prefix(saved)
     saved.delete()
-    shutil.rmtree(directory, ignore_errors=True)
+    # 画像の削除は後片付けなので、失敗しても解除は成功させる（保存はもう消えている）。
+    try:
+        _delete_images(prefix)
+    except Exception:
+        logger.exception("保存を解除しましたが、画像を消せませんでした（%s/）", prefix)
 
 
 def saved_image(saved: SavedPost, name: str) -> tuple[bytes, str] | None:
@@ -85,7 +92,8 @@ def saved_image(saved: SavedPost, name: str) -> tuple[bytes, str] | None:
     if image is None:
         return None
     try:
-        return (_images_dir(saved) / image["name"]).read_bytes(), image["content_type"]
+        with default_storage.open(_image_key(saved, image["name"])) as file:
+            return file.read(), image["content_type"]
     except FileNotFoundError:
         return None
 
@@ -125,20 +133,34 @@ def _preview_url(media_type: str, media_url: str, thumbnail_url: str) -> str:
     return media_url or thumbnail_url
 
 
-def _images_dir(saved: SavedPost) -> Path:
-    return Path(settings.SAVED_IMAGES_DIR) / str(saved.pk)
+def _images_prefix(saved: SavedPost) -> str:
+    """保存の画像を置く場所（ストレージのキーの前半）。ローカルではディレクトリ、S3 ではプレフィックス。"""
+    return str(saved.pk)
+
+
+def _image_key(saved: SavedPost, name: str) -> str:
+    # Path ではなく「/」でつなぐ。S3 のキーにもそのまま使う。
+    return f"{_images_prefix(saved)}/{name}"
+
+
+def _delete_images(prefix: str) -> None:
+    """その場所にある画像を全部消す。記録にないファイルが残っていても消す。"""
+    try:
+        _, names = default_storage.listdir(prefix)
+    except FileNotFoundError:
+        # ローカルで、まだディレクトリがないとき。
+        return
+    for name in names:
+        default_storage.delete(f"{prefix}/{name}")
 
 
 def _write_images(saved: SavedPost, images: list[tuple[str, DownloadedImage]]) -> None:
-    directory = _images_dir(saved)
-    # 同じ id の古いファイルが残っていても混ざらないよう、作り直す。
-    shutil.rmtree(directory, ignore_errors=True)
-    if not images:
-        return
+    prefix = _images_prefix(saved)
+    # 同じ id の古いファイルが残っていても混ざらないよう、先に消す。
+    _delete_images(prefix)
     try:
-        directory.mkdir(parents=True)
         for name, image in images:
-            (directory / name).write_bytes(image.content)
-    except OSError:
-        shutil.rmtree(directory, ignore_errors=True)
+            default_storage.save(_image_key(saved, name), ContentFile(image.content))
+    except Exception:
+        _delete_images(prefix)
         raise

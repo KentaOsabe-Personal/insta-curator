@@ -74,6 +74,7 @@ iOS（Safari）
 
 - **NAT Gateway は使わない**（月 約 $45 かかる）。Fargate のタスクはパブリックサブネットに置いてパブリック IP を付け、セキュリティグループで ALB からの通信だけを受ける。外への通信はそのパブリック IP から出る。
 - **S3 のゲートウェイエンドポイント**（無料）を置き、タスクから保存画像の S3 への通信をインターネットに出さない。
+- ECS のタスクロールには、保存画像のバケットへの `s3:GetObject`、`s3:PutObject`、`s3:DeleteObject` と `s3:ListBucket` を付ける。`ListBucket` がないと、無い画像の読み出しが 404 ではなく 403 になり、API が 500 を返す。タスク定義の環境変数には `SAVED_IMAGES_BUCKET` と `AWS_REGION` を渡す。
 - **Aurora はプライベートサブネット**に置き、ECS のタスクからだけ接続できるようにする。
 - **ALB の直接アクセスを防ぐ**：ALB のセキュリティグループは、CloudFront のマネージドプレフィックスリスト（origin-facing）からだけ受ける。さらに、CloudFront がオリジンに付ける秘密のヘッダーを ALB のリスナールールで確かめ、ほかの CloudFront ディストリビューションからの通信も弾く。
 - **CloudFront の `/api/*` はキャッシュしない**。Range ヘッダーと Cookie をオリジンに渡す（動画の中継のため）。
@@ -150,7 +151,7 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
 
 - バックエンドの本番用イメージ：`runserver` を gunicorn に、`DJANGO_DEBUG=false`。ARM（Graviton）向けにビルドする
 - 起動時の `migrate` をやめ、単発タスクで実行する
-- `ALLOWED_HOSTS`：CloudFront から届く Host と、ALB のヘルスチェック（Host がタスクの IP になる）を通す
+- `ALLOWED_HOSTS`：CloudFront から届く Host を `DJANGO_ALLOWED_HOSTS` で通す。ALB のヘルスチェック（Host がタスクの IP になる）には、Host を確かめる前にミドルウェア（`health/middleware.py`）が答える
 - 保存画像の読み書きを Django の Storage API に移す。ローカルは `FileSystemStorage`、AWS は `S3Storage`（django-storages）にする。テストはファイルのままで動く
 - DB の接続タイムアウトを、Aurora の再開（30 秒以上かかることがある）より長くする
 - トークンの警告とエラーの文言を直す

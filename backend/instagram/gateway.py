@@ -191,7 +191,8 @@ def _translate_error(payload: dict, username: str) -> InstagramGatewayError:
         )
     if code == _TOKEN_ERROR_CODE:
         return InstagramGatewayError(
-            "アクセストークンが無効か期限切れです。.env の IG_ACCESS_TOKEN を更新してください。"
+            "アクセストークンが無効か期限切れです。"
+            "IG_ACCESS_TOKEN（ローカルは .env、AWS は SSM Parameter Store）を更新してください。"
         )
     message = error.get("message")
     if isinstance(message, str) and message:
