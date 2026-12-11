@@ -96,7 +96,33 @@ CAPTION_EXTRACTION_MODEL = "claude-haiku-5-5"
 CAPTION_EXTRACTION_TIMEOUT_SECONDS = 30.0
 CAPTION_EXTRACTION_MAX_RETRIES = 0
 
-# 保存した投稿の画像の保存先。Docker では名前付きボリュームに置き、コンテナを作り直しても残す。
+# 保存した投稿の画像の保存先。コードは Storage API（default_storage）を通して読み書きし、
+# キーは「<保存の id>/<画像の名前>」にする。SAVED_IMAGES_BUCKET を指定したとき（AWS）は S3 に置き、
+# 認証情報は ECS のタスクロールから得る。指定しないとき（ローカル）は SAVED_IMAGES_DIR に置く。
+# Docker では名前付きボリュームに置き、コンテナを作り直しても残す。
 SAVED_IMAGES_DIR = Path(os.environ.get("SAVED_IMAGES_DIR", "").strip() or BASE_DIR / "saved-images")
+SAVED_IMAGES_BUCKET = os.environ.get("SAVED_IMAGES_BUCKET", "").strip()
+if SAVED_IMAGES_BUCKET:
+    _SAVED_IMAGES_STORAGE = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": SAVED_IMAGES_BUCKET,
+            "region_name": os.environ.get("AWS_REGION", "").strip() or None,
+            # 非公開のバケット。画像はバックエンドが読んで /api/saved/<id>/images/<name> から返す。
+            "default_acl": None,
+            "querystring_auth": False,
+            "file_overwrite": True,
+        },
+    }
+else:
+    _SAVED_IMAGES_STORAGE = {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+        # 同じ名前で保存し直したときに、別の名前を付けず上書きする（S3 と同じ動きにする）。
+        "OPTIONS": {"location": SAVED_IMAGES_DIR, "allow_overwrite": True},
+    }
+STORAGES = {
+    "default": _SAVED_IMAGES_STORAGE,
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
 # これより大きい画像はダウンロードしない（失敗として扱う）。
 SAVED_IMAGE_MAX_BYTES = 10 * 1024 * 1024
