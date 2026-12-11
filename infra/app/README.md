@@ -39,7 +39,7 @@ export AWS_PROFILE=insta-curator
 
 ## 最初の apply（一度だけ）
 
-値を入れるコマンドは、zsh と bash のどちらでも動くように書いてある（zsh の `read` には `-p` が無い）。ID やパスワードは、コマンドの行に直接書かない（シェルの履歴に残る）。
+値を入れるコマンドは、zsh と bash のどちらでも動くように書いてある（zsh の `read` には `-p` が無い）。パスワードやトークンは、コマンドの行に直接書かない（シェルの履歴に残る）。
 
 1. `backend.hcl` と `terraform.tfvars` を用意する（どちらもコミットしない）
 
@@ -65,43 +65,43 @@ export AWS_PROFILE=insta-curator
    terraform apply
    ```
 
-3. Basic 認証の ID とパスワードを KeyValueStore に入れる。パスワードは長いランダムな文字列にする（たとえば `openssl rand -hex 24`）。Safari に覚えさせるので、手で打つことはない
+3. Basic 認証の ID とパスワードを KeyValueStore に入れる。パスワードはコマンドの中でランダムに作り（`openssl rand -hex 24`）、画面には出さずクリップボードにだけコピーする。パスワード管理アプリに貼って保存し、Safari にも覚えさせる。最後に、認証が通ることを `curl` で確かめる（フロントのバケットはまだ空なので、通ると `403` になる）
 
    ```bash
+   BASIC_USER=<ID>
    KVS_ARN="$(terraform output -raw basic_auth_kvs_arn)"
    ETAG="$(aws cloudfront-keyvaluestore describe-key-value-store --kvs-arn "$KVS_ARN" --query ETag --output text)"
-   printf 'ID: '; read -r BASIC_USER
-   printf 'Password: '; stty -echo; read -r BASIC_PASSWORD; stty echo; echo
+   BASIC_PASSWORD="$(openssl rand -hex 24)"
    aws cloudfront-keyvaluestore put-key --kvs-arn "$KVS_ARN" --if-match "$ETAG" --key basic-auth \
-     --value "$(printf '%s:%s' "$BASIC_USER" "$BASIC_PASSWORD" | base64)" --query ItemCount
+     --value "$(printf '%s:%s' "$BASIC_USER" "$BASIC_PASSWORD" | base64)" --query ItemCount \
+     && printf '%s' "$BASIC_PASSWORD" | pbcopy
+   sleep 10
+   curl -s -o /dev/null -w '%{http_code}\n' -u "$BASIC_USER:$BASIC_PASSWORD" "https://$(terraform output -raw cloudfront_domain)/"
    unset BASIC_PASSWORD
    ```
 
-   値を変えるときも同じ手順でよい（`put-key` は上書きする）。反映には数秒かかる。
+   パスワードを貼り付けて入れる方法は使わない。ターミナルが貼り付けの前後に付ける制御文字（bracketed paste）まで値に入り、認証が通らなくなる。値を変えるときも同じ手順でよい（`put-key` は上書きする）。
 
-4. Instagram と Anthropic の値を SSM に入れる（`.env` と同じ値）
+4. Instagram と Anthropic の値を、ローカルの `.env` から SSM に入れる（値は画面に出さない。`.env` の値は引用符なしで書いてある前提）
 
    ```bash
    for name in IG_USER_ID IG_ACCESS_TOKEN ANTHROPIC_API_KEY; do
-     printf '%s: ' "$name"; stty -echo; read -r value; stty echo; echo
+     value="$(grep -E "^${name}=" ../../.env | tail -n 1 | cut -d= -f2-)"
+     printf '%s: ' "$name"
      aws ssm put-parameter --name "/insta-curator/${name}" --type SecureString --overwrite --value "$value" --query Version
    done
    unset value
    ```
 
-5. Basic 認証が効いていることを確かめる。フロントのバケットはまだ空なので、認証が通ると 403 になる（フロントはステップ 4 のデプロイで置く）
+   トークンも貼り付けて入れない（手順 3 と同じ理由）。
+
+5. 認証なしでは 401 になることを確かめる
 
    ```bash
    curl -s -o /dev/null -w '%{http_code}\n' "https://$(terraform output -raw cloudfront_domain)/"
    ```
 
    → `401`
-
-   ```bash
-   curl -s -o /dev/null -w '%{http_code}\n' -u "$BASIC_USER" "https://$(terraform output -raw cloudfront_domain)/"
-   ```
-
-   → パスワードを聞かれ、`403`
 
 ## 2 回目以降
 
