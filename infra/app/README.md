@@ -110,6 +110,8 @@ terraform plan
 - 常設のリソースを変えるのは、手元からの `apply` だけ。Actions のロールには、常設のリソースを読む権限しかない。
 - Instagram の長期トークンを更新するときは、手順 4 の `put-parameter` で `IG_ACCESS_TOKEN` だけを上書きする。次に起動したタスクから新しい値を使う。
 - `MYSQL_PASSWORD` を変えたいときは、`secrets.tf` の `mysql_password_version` を上げて `apply` する（Aurora と SSM の両方に新しい値が入る）。
+- 最初の `apply` が途中で失敗し、Aurora と `MYSQL_PASSWORD` のどちらかだけが作られたときも、`mysql_password_version` を上げて `apply` し直す。ランダムな値は `apply` のたびに作り直されるので、両方に同じ値を入れ直すため。
+- 起動・停止のワークフロー（ステップ 6）でこのモジュールを `apply` するときは、`budget_email` を Secrets から `TF_VAR_budget_email` で渡す。
 
 ## 注意
 

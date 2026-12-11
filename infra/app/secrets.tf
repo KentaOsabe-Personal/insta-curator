@@ -32,6 +32,10 @@ resource "aws_ssm_parameter" "mysql_password" {
   type             = "SecureString"
   value_wo         = ephemeral.random_password.mysql.result
   value_wo_version = local.mysql_password_version
+
+  # Aurora を作れてから書く。先に SSM だけが書かれて Aurora の作成が失敗すると、やり直しの apply では
+  # 別のランダムな値で Aurora が作られ、SSM の値と食い違う。
+  depends_on = [aws_rds_cluster.main]
 }
 
 resource "aws_ssm_parameter" "django_secret_key" {

@@ -109,7 +109,9 @@ data "aws_iam_policy_document" "github_actions_read_app" {
   # バケットの設定だけを読む（オブジェクトは読まない）。state のバケットは名前が違うので含まれない
   statement {
     sid = "ReadAppBuckets"
+    # ListBucket は、provider がバケットを読み直すときの HeadBucket に要る
     actions = [
+      "s3:ListBucket",
       "s3:GetBucket*",
       "s3:GetAccelerateConfiguration",
       "s3:GetEncryptionConfiguration",

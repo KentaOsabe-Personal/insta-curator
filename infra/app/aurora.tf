@@ -25,9 +25,9 @@ resource "aws_rds_cluster" "main" {
   storage_encrypted      = true
 
   backup_retention_period = 1
-  # 03:00〜04:00（日本時間）
+  # バックアップは 03:00〜04:00、メンテナンスは日曜の 04:30〜05:30（日本時間）。2 つは重ねられない
   preferred_backup_window      = "18:00-19:00"
-  preferred_maintenance_window = "sun:19:00-sun:20:00"
+  preferred_maintenance_window = "sun:19:30-sun:20:30"
   copy_tags_to_snapshot        = true
 
   deletion_protection       = true
