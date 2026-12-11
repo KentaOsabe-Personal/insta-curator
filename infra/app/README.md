@@ -39,6 +39,8 @@ export AWS_PROFILE=insta-curator
 
 ## 最初の apply（一度だけ）
 
+値を入れるコマンドは、zsh と bash のどちらでも動くように書いてある（zsh の `read` には `-p` が無い）。ID やパスワードは、コマンドの行に直接書かない（シェルの履歴に残る）。
+
 1. `backend.hcl` と `terraform.tfvars` を用意する（どちらもコミットしない）
 
    ```bash
@@ -68,7 +70,8 @@ export AWS_PROFILE=insta-curator
    ```bash
    KVS_ARN="$(terraform output -raw basic_auth_kvs_arn)"
    ETAG="$(aws cloudfront-keyvaluestore describe-key-value-store --kvs-arn "$KVS_ARN" --query ETag --output text)"
-   read -r -p 'ID: ' BASIC_USER; read -r -s -p 'Password: ' BASIC_PASSWORD; echo
+   printf 'ID: '; read -r BASIC_USER
+   printf 'Password: '; stty -echo; read -r BASIC_PASSWORD; stty echo; echo
    aws cloudfront-keyvaluestore put-key --kvs-arn "$KVS_ARN" --if-match "$ETAG" --key basic-auth \
      --value "$(printf '%s:%s' "$BASIC_USER" "$BASIC_PASSWORD" | base64)" --query ItemCount
    unset BASIC_PASSWORD
@@ -80,7 +83,7 @@ export AWS_PROFILE=insta-curator
 
    ```bash
    for name in IG_USER_ID IG_ACCESS_TOKEN ANTHROPIC_API_KEY; do
-     read -r -s -p "${name}: " value; echo
+     printf '%s: ' "$name"; stty -echo; read -r value; stty echo; echo
      aws ssm put-parameter --name "/insta-curator/${name}" --type SecureString --overwrite --value "$value" --query Version
    done
    unset value
