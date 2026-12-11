@@ -82,13 +82,13 @@ export AWS_PROFILE=insta-curator
 
    3 行目の `sed` は、貼り付けたときにターミナルが前後に付ける制御文字（bracketed paste）を取り除く。これが値に入ると認証が通らない。値を変えるときも同じ手順でよい（`put-key` は上書きする）。
 
-4. Instagram と Anthropic の値を、ローカルの `.env` から SSM に入れる（値は画面に出さない。`.env` の値は引用符なしで書いてある前提）
+4. Instagram と Anthropic の値を、ローカルの `.env` から SSM に入れる。入力はいらない（`.env` から自動で読む）。値は画面に出さず、終わると `IG_USER_ID: 入れた` のように 3 行出る（`.env` の値は引用符なしで書いてある前提）
 
    ```bash
    for name in IG_USER_ID IG_ACCESS_TOKEN ANTHROPIC_API_KEY; do
      value="$(grep -E "^${name}=" ../../.env | tail -n 1 | cut -d= -f2-)"
-     printf '%s: ' "$name"
-     aws ssm put-parameter --name "/insta-curator/${name}" --type SecureString --overwrite --value "$value" --query Version
+     aws ssm put-parameter --name "/insta-curator/${name}" --type SecureString --overwrite --value "$value" > /dev/null \
+       && echo "${name}: 入れた"
    done
    unset value
    ```
