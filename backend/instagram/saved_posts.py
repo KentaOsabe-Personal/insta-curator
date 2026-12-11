@@ -3,12 +3,16 @@
 「保存」は利用者があとで見返すために投稿を手元に残すことで、DB への書き込み（取得）とは呼び分ける。
 """
 
+import logging
+
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import IntegrityError, transaction
 
 from .image_downloader import DownloadedImage, ImageDownloader, ImageDownloadError
 from .models import Post, SavedPost, Tab
+
+logger = logging.getLogger(__name__)
 
 
 class SaveError(Exception):
@@ -74,7 +78,11 @@ def unsave(saved: SavedPost) -> None:
     # 削除すると pk が None になるので、先に画像の置き場所を決めておく。
     prefix = _images_prefix(saved)
     saved.delete()
-    _delete_images(prefix)
+    # 画像の削除は後片付けなので、失敗しても解除は成功させる（保存はもう消えている）。
+    try:
+        _delete_images(prefix)
+    except Exception:
+        logger.exception("保存を解除しましたが、画像を消せませんでした（%s/）", prefix)
 
 
 def saved_image(saved: SavedPost, name: str) -> tuple[bytes, str] | None:
