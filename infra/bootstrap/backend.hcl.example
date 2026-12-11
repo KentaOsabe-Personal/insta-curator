@@ -1,0 +1,2 @@
+# backend.hcl にコピーして、terraform output -raw state_bucket の値を入れる（backend.hcl はコミットしない）
+bucket = "insta-curator-tfstate-xxxxxxxxxxxxxxxxxxxxxxxxxx"
