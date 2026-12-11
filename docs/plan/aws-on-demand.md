@@ -1,4 +1,4 @@
-# AWS で外出時だけ動かす（Terraform）
+# AWS で使うときだけ動かす（Terraform）
 
 規模：大（1〜2週間。Terraform の学習を含む）／前提：なし（アプリ側の変更を先にやる）
 
@@ -7,7 +7,7 @@
 - 外出先の iOS から、Mac がスリープしていても使えるようにする。
 - Terraform でインフラを作る練習をする。
 
-使うのは外出時だけなので、**使うときだけ iOS から起動し、使い終わったら止める**。止めている間の費用を小さくする。
+**使うときだけ iOS から起動し、使い終わったら自分で止める**。止めている間の費用を小さくする。家でも AWS を使い、データは AWS のものだけを正とする。
 
 ## 現状
 
@@ -15,39 +15,44 @@
 - Mac がスリープしていると、外から使えない。MacBook Air は、電源につないでいるときは自動でスリープしない設定になっている。ただし、バッテリーで動いているときや、蓋を閉じたときはスリープする。
 - アプリには認証がない。
 - フロントは同じオリジンの `/api/...` を呼ぶ（開発中は Vite のプロキシが中継）。
-- 保存した投稿の画像は、ローカルのボリューム（`SAVED_IMAGES_DIR`）に置いている。
+- 保存した投稿の画像は、ローカルのボリューム（`SAVED_IMAGES_DIR`）にファイルとして置いている（`backend/instagram/saved_posts.py` の `_write_images` と `saved_image`）。
 - バックエンドは外部と通信する（Instagram Graph API、Anthropic API、Instagram の CDN からの動画の中継と画像のダウンロード）。
+- Instagram のトークンは、起動時に環境変数 `IG_ACCESS_TOKEN` から読む。期限切れのエラー文は「.env の IG_ACCESS_TOKEN を更新してください」になっている。
 - `/api/health` は DB に触らない。
+- GitHub のリポジトリは public。
 
-## 決めたこと（2026-12-08）
+## 決めたこと
+
+公開すること、AWS のデータを正にすることの理由は [ADR 0002](../adr/0002-publish-on-aws-with-basic-auth.md) に書いた。
+
+### 2026-12-08
 
 | 論点 | 決定 |
 |---|---|
-| 使い方 | **外出時だけ**。iOS から起動・停止する |
+| 使い方 | **使うときだけ**。iOS から起動・停止する |
 | 作り方 | **Terraform** |
 | アクセスの制限 | **Basic 認証**（CloudFront Functions）。IP 制限はしない。モバイル回線で IP が変わっても使え、費用もほぼかからない（下の「アクセスの制限」） |
-| ドメイン | **取らない前提で進める**（必須ではないため）。CloudFront のデフォルトのドメイン（`xxxx.cloudfront.net`）と、そのデフォルトの証明書を使う |
-| 利用時間 | 月 60 時間より少ない見込み |
+| ドメイン | **取らない**（必須ではないため）。CloudFront のデフォルトのドメイン（`xxxx.cloudfront.net`）と、そのデフォルトの証明書を使う |
 
-## 決めること
+### 2026-12-11
 
-`/grill-with-docs` で詰める。
+| 論点 | 決定 |
+|---|---|
+| データの正 | **AWS のデータだけを正とする**。家でも AWS を起動して使う。ローカルは開発用の別データにする（2 か所に保存が分かれると見返しにくいため） |
+| 止めているときに何を残すか | **ALB と ECS を使うときだけ作る**。起動して使えるまで 5〜10 分かかるが、ALB を常設するより月 約 $23 安く、Terraform で作って消すことが日常になるので学習になる。待つのがつらくなったら、ALB だけ常設に変えられる |
+| WAF | **付けない**。長いランダムなパスワードの Basic 認証で足りる。付けると月 約 $6〜7 増え、20 時間の月なら費用が約 2.5 倍になる。必要になったら足す |
+| Aurora のバージョン | **Aurora MySQL 8.4.10 以上**。0 ACU の自動停止が使える（8.4.7、8.4.8 で使えるかは資料で確かめられなかった）。東京の Serverless v2 で使える |
+| 保存画像の置き場所 | **S3**。コードは Django の Storage API（`default_storage`）を通して読み書きし、ローカルは `FileSystemStorage`、AWS は django-storages の `S3Storage` を設定で切り替える。バケットはフロントのものと分けて非公開にする。画像の URL は今の `/api/saved/<id>/images/<name>` のまま（バックエンドが S3 から読んで返す） |
+| ローカルのデータ | **切り替えの日に一度だけ丸ごと移す**。ローカルの使用をやめ、DB を `mysqldump` で丸ごと Aurora に入れ、画像を `aws s3 sync` で S3 に移す。取得した投稿と抽出の結果も移るので、抽出をやり直す費用はかからない |
+| 自動で止めるか | **止めない**。使い終わったら自分で止める。止め忘れには、AWS Budgets の通知で気づけるようにする |
+| Instagram の長期トークンの更新 | **SSM Parameter Store の値を手で書き換える**（`aws ssm put-parameter --overwrite`）。次に起動したタスクから新しい値を使う。自動で更新する仕組みは作らない |
+| public のリポジトリでの Actions | **public のまま**。`terraform` の出力はログに出さず、結果の 1 行だけにする。IAM ロールの信頼ポリシーは `main` ブランチからの実行だけに絞る |
+| デプロイ | **`main` に入ったら自動**で、イメージを ECR に、フロントを S3 に反映する。起動のたびに単発タスクで `migrate` を実行する |
+| AWS の有料プラン | **上げない**。無料プランの期限（アカウントを作ってから 6 か月か、クレジットを使い切ったとき）が来たら、そのとき考える |
+| AWS をやめるとき | **データはローカルに戻さない**。やめるのは使わなくなったときなので |
+| 止めている間に開いたとき | **特別な表示は作らない**。API が無いのでエラーになるが、個人で使うので困らない |
 
-- **止めているときに何を残すか**（費用と起動の速さの選択）
-  - **B. ALB と ECS を使うときだけ作る（おすすめ）**：月 約 $4〜11（WAF なし）。起動して使えるまで 5〜10 分。Terraform で作って消すことが日常になるので、学習になる
-  - **A. ALB は常設し、ECS のタスク数だけ 0 ⇄ 1 にする**：月 約 $28〜34（WAF なし。B より ALB の分だけ約 $23〜25 高い）。起動は 1〜2 分
-  - 下の「設計案」と「費用」は B で書いている
-- **WAF を付けるか**：アクセスの制限は Basic 認証で足りるので、WAF は必須ではない。付けるなら、パスワードの総当たりを抑えるレート制限のルールを置く（Terraform の練習にもなる）。月 約 $6〜7 増える
-- **0 ACU の自動停止が、Aurora MySQL 8.4 で使えるか**。資料で確かめられたのは、Aurora MySQL 3.08 以上で使えることだけ。8.4 で使えなければ、8.0 互換の 3.x にする（Django 6.0 は MySQL 8.0 をまだサポートしている。6.1 で 8.4 以上が必須になる予定）。最低 0.5 ACU で常時動かすと、月 約 $55 かかる
-- **保存画像の置き場所**：S3（django-storages などのコードの変更がいる）か EFS（コードの変更はいらない。マウントするだけ）
-- **ローカルのデータを移すか**：空の DB から始めるか、`mysqldump` でタブ・アカウント・保存を Aurora に移すか
-- **自動で止める条件**：毎晩決まった時刻に止めるだけにするか、起動から N 時間で止めるか
-- **公開することを ADR に残すか**：「認証なしのローカル専用ツール」という前提を、AWS の上では変えることになる。ローカルの compose の設定（`127.0.0.1` だけに公開）は変えない
-- **Instagram の長期トークンの更新**：約 60 日ごとの更新を、SSM Parameter Store の値の書き換えで済ませるか
-
-## 設計案
-
-「決めること」の B（ALB と ECS を使うときだけ作る）で書く。
+## 設計
 
 ### 構成
 
@@ -57,31 +62,39 @@ iOS（Safari）
        ├→ S3（ビルドしたフロント）                       … 常設
        └→ /api/* → ALB → ECS Fargate（バックエンド 1 タスク） … 使うときだけ
                             ├→ Aurora Serverless v2（0 ACU で自動停止） … 常設
-                            ├→ S3 か EFS（保存画像）                … 常設
+                            ├→ S3（保存画像。ゲートウェイエンドポイント経由） … 常設
                             └→ インターネット（Graph API、Anthropic、Instagram CDN）
 ```
 
 | 区分 | リソース |
 |---|---|
-| 常設 | VPC（2 AZ。パブリックサブネットと DB 用のプライベートサブネット）、S3（フロント）、CloudFront、CloudFront Functions と KeyValueStore（Basic 認証）、Aurora Serverless v2、ECR、SSM Parameter Store（秘密情報）、S3 か EFS（保存画像）、CloudWatch Logs、IAM |
-| 使うときだけ | ALB、ECS サービス（タスク 1 つ）、CloudFront の `/api/*` のオリジン |
+| 常設 | VPC（2 AZ。パブリックサブネットと DB 用のプライベートサブネット、S3 のゲートウェイエンドポイント）、S3（フロント）、S3（保存画像）、CloudFront、CloudFront Functions と KeyValueStore（Basic 認証）、Aurora Serverless v2、ECR、SSM Parameter Store（秘密情報）、CloudWatch Logs、IAM、AWS Budgets |
+| 使うときだけ | ALB、ECS サービス（タスク 1 つ）、CloudFront の `/api/*` のオリジンとビヘイビア |
 | 一度だけ作る | Terraform の state 用の S3 バケット、GitHub Actions の OIDC プロバイダーと IAM ロール |
 
 - **NAT Gateway は使わない**（月 約 $45 かかる）。Fargate のタスクはパブリックサブネットに置いてパブリック IP を付け、セキュリティグループで ALB からの通信だけを受ける。外への通信はそのパブリック IP から出る。
+- **S3 のゲートウェイエンドポイント**（無料）を置き、タスクから保存画像の S3 への通信をインターネットに出さない。
 - **Aurora はプライベートサブネット**に置き、ECS のタスクからだけ接続できるようにする。
 - **ALB の直接アクセスを防ぐ**：ALB のセキュリティグループは、CloudFront のマネージドプレフィックスリスト（origin-facing）からだけ受ける。さらに、CloudFront がオリジンに付ける秘密のヘッダーを ALB のリスナールールで確かめ、ほかの CloudFront ディストリビューションからの通信も弾く。
 - **CloudFront の `/api/*` はキャッシュしない**。Range ヘッダーと Cookie をオリジンに渡す（動画の中継のため）。
 - **HTTP は HTTPS にリダイレクトする**（Basic 認証の ID とパスワードを平文で流さない）。
-- WAF を付ける場合：CloudFront 用の WAF は **us-east-1 に作る**決まりがある。Terraform では us-east-1 の provider を別名（`alias`）で用意し、WAF だけそちらで作る。ほかは東京リージョン。
+
+### Aurora
+
+- Aurora MySQL 8.4.10 以上、Serverless v2、最小 0 ACU。`SecondsUntilAutoPause` は既定の 300 秒。
+- 0 ACU からの再開はふつう約 15 秒。24 時間を超えて止まっていると深い休止に入り、30 秒以上かかることがある。Django の DB の接続タイムアウトは、これより長くする。
+- 接続が 1 本でも開いていると止まらない。RDS Proxy と binlog レプリケーションも止まるのを妨げるので使わない。ECS のタスクを消せば接続も切れる。
+- 自動バックアップは既定（保持 1 日）のまま。
 
 ### 起動と停止の切り替え
 
-ドメインを取らないので、ALB を作り直すたびに DNS 名が変わる。そこで CloudFront のディストリビューションは常設したまま、`/api/*` のオリジンだけを付け外しする。
+ドメインを取らないので、ALB を作り直すたびに DNS 名が変わる。そこで CloudFront のディストリビューションは常設したまま、`/api/*` のオリジンとビヘイビアだけを付け外しする。
 
 - Terraform のルートモジュールは 1 つにして、変数 `enabled`（bool）で使うときだけのリソースを `count` で作る・消す。ディストリビューションの API のオリジンとビヘイビアは `dynamic` ブロックで付け外しする。
 - 起動：`terraform apply -var="enabled=true"`
 - 停止：`terraform apply -var="enabled=false"`（常設のリソースは残す。`destroy` は使わない）
-- 起動のたびにディストリビューションの更新が入るので、使えるようになるまで 5〜10 分かかる見込み。
+- 起動のたびにディストリビューションの更新が入るので、使えるようになるまで 5〜10 分かかる見込み。家で使うときも、使い始める少し前に起動しておく。
+- 止めている間は `/api/*` のビヘイビアがないので、API へのリクエストはフロントの S3 に流れてエラーになる。特別な表示は作らない。
 - 別の案：ドメインを取って（年 約 $15 ＋ ホストゾーン月 $0.5）、API のオリジンを固定の名前（ALB への別名）にすれば、ディストリビューションの更新はいらなくなる。state を常設とオンデマンドに分けやすくなる。
 
 ### iOS からの起動・停止
@@ -94,12 +107,29 @@ iOS の「ショートカット」アプリ → GitHub API → GitHub Actions �
    2. `terraform apply` を実行する
    3. 起動したら、ECS の単発タスクで `migrate` を実行する
 3. 停止のショートカット：同じワークフローを `enabled=false` で呼ぶ
-4. 止め忘れの保険：定期実行のワークフロー（毎晩、`enabled=false` で `apply`）
 
+- 自動では止めない。止め忘れには AWS Budgets の通知で気づく。
 - ワークフローには `concurrency` を付け、`apply` が同時に走らないようにする。
 - iPhone には、このリポジトリの Actions の実行だけに権限を絞った fine-grained token を置く。
 - state は S3 に置き、S3 のネイティブのロック（Terraform 1.10 以降の `use_lockfile`）を使う。DynamoDB はいらない。
-- A を選んだ場合：ショートカット → Lambda の関数 URL → Lambda が ECS の `desiredCount` を 0 ⇄ 1 にする。止める予定は EventBridge Scheduler に入れる。
+
+### public のリポジトリで Actions を動かす
+
+public のリポジトリでは、Actions のログを誰でも読める。`terraform` の出力には、CloudFront のドメインや、ARN に含まれる AWS のアカウント ID が出る。
+
+- `plan` と `apply` の出力はログに出さず、成功したか失敗したかの 1 行だけを出す。
+- IAM ロールの信頼ポリシーは、このリポジトリの `main` ブランチからの実行だけに絞る（`sub` を `repo:<owner>/insta-curator:ref:refs/heads/main` にする）。fork からの PR では AWS に入れない。
+- 秘密情報はコードと state に書かない（SSM Parameter Store と KeyValueStore に、CLI で入れる）。
+
+### デプロイ
+
+`main` に入ったら、GitHub Actions で次を実行する。
+
+- バックエンド：ARM のイメージをビルドして ECR に push する
+- フロント：`npm run build` の成果物を S3 に同期し、CloudFront のキャッシュを消す（invalidation）
+- 起動中なら、ECS のサービスも新しいイメージで更新する
+
+止めているときは、次に起動したタスクが新しいイメージを使う。
 
 ### アクセスの制限
 
@@ -109,24 +139,44 @@ iOS の「ショートカット」アプリ → GitHub API → GitHub Actions �
 - 止めている間は API がないので、誰も操作できない。起動中に操作できるのは、ID とパスワードを知っている人だけになる。
 - 費用：CloudFront Functions は 100 万回の実行で $0.10。個人の利用ではほぼ 0 円。
 
+### 秘密情報
+
+`IG_ACCESS_TOKEN`、`ANTHROPIC_API_KEY`、`DJANGO_SECRET_KEY`、DB のパスワードは、SSM Parameter Store から ECS のタスク定義に渡す。
+
+- Instagram の長期トークンは約 60 日ごとに発行し直し、`aws ssm put-parameter --overwrite` で書き換える。次に起動したタスクから新しい値を使う（起動中なら ECS のサービスを更新する）。
+- 期限が近いときの警告と、期限切れのエラー文は「.env を更新」と言っているので、AWS でも通じる文言に直す。
+
 ### アプリ側の変更（インフラより先にやる）
 
 - バックエンドの本番用イメージ：`runserver` を gunicorn に、`DJANGO_DEBUG=false`。ARM（Graviton）向けにビルドする
 - 起動時の `migrate` をやめ、単発タスクで実行する
 - `ALLOWED_HOSTS`：CloudFront から届く Host と、ALB のヘルスチェック（Host がタスクの IP になる）を通す
-- 保存画像を S3 か EFS に置く（「決めること」を参照）
+- 保存画像の読み書きを Django の Storage API に移す。ローカルは `FileSystemStorage`、AWS は `S3Storage`（django-storages）にする。テストはファイルのままで動く
+- DB の接続タイムアウトを、Aurora の再開（30 秒以上かかることがある）より長くする
+- トークンの警告とエラーの文言を直す
 - フロントは `npm run build` の成果物を S3 に置く
-- 秘密情報（`IG_ACCESS_TOKEN`、`ANTHROPIC_API_KEY`、`DJANGO_SECRET_KEY`、DB のパスワード）は SSM Parameter Store から ECS のタスク定義に渡す
+
+### データの移行
+
+切り替えの日に一度だけ行う。
+
+1. ローカルの使用をやめる
+2. `mysqldump` で DB を丸ごと出し、Aurora に入れる。Aurora はプライベートサブネットにあるので、ECS の単発タスクなどで流し込む（やり方は実装のときに決める）
+3. 保存画像を `aws s3 sync` で保存画像のバケットに移す。キーは今のディレクトリの構成（`<保存の id>/<ファイル名>`）のままにする
+4. iOS で、タブ、アカウント、保存と画像が見えることを確かめる
+
+そのあと、ローカルは開発用の別データとして使う。AWS をやめるときに、データをローカルに戻すことはしない。
 
 ## 費用
 
-東京リージョン、1 ドル 150 円で換算。単価は記憶にある値での概算なので、構築の前に [AWS Pricing Calculator](https://calculator.aws/) で確かめる。
+東京リージョン、1 ドル 150 円で換算。Aurora の単価（ACU 時間 $0.15、ストレージ $0.12/GB 月、I/O $0.24/100 万件。Aurora Standard）は AWS の Price List API で確かめた（2026-12-10 更新の値）。ほかの単価は記憶にある値での概算なので、構築の前に [AWS Pricing Calculator](https://calculator.aws/) で確かめる。
 
 | 項目 | 常設（月） | 使うときだけ（1 時間あたり） |
 |---|---|---|
 | Aurora（ストレージと I/O。停止中はコンピュートの課金なし） | 〜$0.5 | 〜$0.1（0.5〜1 ACU × $0.15） |
-| ECR、S3、CloudWatch Logs、SSM | 〜$0.5 | ― |
+| ECR、S3（フロントと保存画像）、CloudWatch Logs、SSM | 〜$0.5 | ― |
 | CloudFront と CloudFront Functions（無料枠の月 1TB に収まる） | 〜$0 | ― |
+| AWS Budgets（2 つまで無料） | $0 | ― |
 | ALB（時間 ＋ パブリック IPv4 2 つ） | ― | 〜$0.034 |
 | Fargate（ARM、0.5 vCPU / 1GB ＋ パブリック IPv4） | ― | 〜$0.03 |
 | **合計** | **約 $1** | **約 $0.16（約 25 円）** |
@@ -134,51 +184,59 @@ iOS の「ショートカット」アプリ → GitHub API → GitHub Actions �
 | 月の利用時間 | 月額 |
 |---|---|
 | 20 時間 | 約 $4（約 650 円） |
-| 40 時間 | 約 $7.5（約 1,100 円） |
 | 60 時間 | 約 $10.5（約 1,600 円） |
+| 120 時間 | 約 $20（約 3,000 円） |
 
-- WAF を付けるなら、どれも月 約 $6〜7（約 1,000 円）増える。
-
+- 止め忘れると、1 日で約 $3.8、1 か月で約 $115 かかる。
 - Anthropic API の費用は別（1 投稿あたり約 $0.0004）。
-- GitHub Actions の実行時間：1 回の外出で起動と停止に 15 分ほど使う。リポジトリが private なら、無料枠（月 2,000 分）に収まる見込み。
-- AWS Budgets で、月の予算（たとえば 2,000 円）を超えそうなときに通知する。
+- GitHub Actions：リポジトリが public なので、実行時間は無料。
+- AWS Budgets で、月の予算（たとえば 2,000 円）を超えそうなときにメールで通知する。
 
 ## 実装ステップ
 
-1. **アプリ側の変更**：本番用イメージ、gunicorn、`ALLOWED_HOSTS`、保存画像の置き場所。ローカルの compose で動作を確かめる
+1. **アプリ側の変更**：本番用イメージ、gunicorn、`ALLOWED_HOSTS`、保存画像の Storage API、DB の接続タイムアウト、トークンの文言。ローカルの compose で動作を確かめる
 2. **Terraform の準備**：state 用の S3 バケット、GitHub Actions の OIDC と IAM ロール（手で一度だけ `apply`）
-3. **常設のリソース**：VPC、S3、CloudFront（フロントだけ）、Basic 認証の CloudFront Functions と KeyValueStore、ECR、Aurora、SSM（WAF を付けるならここで）
-4. **デプロイのワークフロー**（GitHub Actions）
+3. **常設のリソース**：VPC（S3 のゲートウェイエンドポイントを含む）、S3（フロントと保存画像）、CloudFront（フロントだけ）、Basic 認証の CloudFront Functions と KeyValueStore、ECR、Aurora、SSM、AWS Budgets
+4. **デプロイのワークフロー**（GitHub Actions。`main` に入ったら動く）
    - バックエンド：ARM のイメージをビルドして ECR に push する
-   - フロント：`npm run build` の成果物を S3 に同期し、CloudFront のキャッシュを消す（invalidation）
+   - フロント：`npm run build` の成果物を S3 に同期し、CloudFront のキャッシュを消す
    - CloudFront の URL で画面が出ることと、ECR にイメージがあることを確かめる
-5. **使うときだけのリソース**：`enabled` で ALB、ECS サービス、`/api/*` のオリジンを作る・消す。PC から `apply` して、iOS で一通り使えることを確かめる
-6. **起動・停止のワークフロー**（GitHub Actions）：起動・停止（`workflow_dispatch`）、`migrate`、毎晩の自動停止
+5. **使うときだけのリソース**：`enabled` で ALB、ECS サービス、`/api/*` のオリジンとビヘイビアを作る・消す。PC から `apply` して、iOS で一通り使えることを確かめる
+6. **起動・停止のワークフロー**（GitHub Actions）：起動・停止（`workflow_dispatch`）、`migrate`。出力をログに出さないこと
 7. **iOS のショートカット**：起動と停止
-8. **README** に、構成、デプロイと起動・停止のしかた、費用の目安を書く
+8. **データの移行**：上の「データの移行」の手順
+9. **README** に、構成、デプロイと起動・停止のしかた、トークンの更新のしかた、費用の目安を書く
 
 ## テスト方針
 
-- アプリ側の変更：今までどおり、バックエンドとフロントのテストとチェックを通す。
-- Terraform：`terraform fmt -check` と `terraform validate` を CI に足す。`plan` の差分を PR で確かめる。
+- アプリ側の変更：今までどおり、バックエンドとフロントのテストとチェックを通す。保存画像は、Storage API に移したあとも今のテストが通ること。
+- Terraform：`terraform fmt -check` と `terraform validate` を CI に足す。`plan` の差分は手元で確かめる（public のリポジトリの PR には出さない）。
 - 起動と停止を何度か繰り返し、毎回きれいに `apply` が通ること、停止したあとに ALB と ECS のサービスが残っていないことを、コンソールか CLI で確かめる。
+- Actions のログに、CloudFront のドメインやアカウント ID が出ていないことを確かめる。
 - Basic 認証：ID とパスワードがないと、フロントと `/api/*` のどちらも 401 になることを `curl` で確かめる。
-- iOS で確かめること：モバイル回線で起動して使えること、Safari が ID とパスワードを覚えていること、動画が再生できること（動画の Range のリクエストにも認証が付くこと）、ホーム画面に追加したときも使えること。
+- iOS で確かめること：モバイル回線で起動して使えること、Safari が ID とパスワードを覚えていること、動画が再生できること（動画の Range のリクエストにも認証が付くこと）、保存した画像が表示されること、ホーム画面に追加したときも使えること。
 
 ## リスク
 
 - **長い API のタイムアウト**：CloudFront のオリジンの応答タイムアウト（初期値 30 秒）を超えるおそれがある API が 2 つある。超えるなら、タイムアウトを延ばすか、1 回の処理を小さくする。
   - `/api/extractions/run`：最大 10 件を同期で抽出する
   - `POST /api/saved`：画像（カルーセルは子メディアも全部）をダウンロードしてから 201 を返す
-- **起動直後の待ち時間**：ディストリビューションの更新（数分）と、Aurora の停止からの再開（約 15 秒）がある。
-- **止め忘れ**：毎晩の自動停止と、AWS Budgets の通知で防ぐ。
+- **起動直後の待ち時間**：ALB の作成とディストリビューションの更新（数分）と、Aurora の停止からの再開（約 15 秒。24 時間を超えて止まっていると 30 秒以上）がある。
+- **止め忘れ**：自動では止めないので、AWS Budgets の通知で気づく。
+- **無料プランの期限**：アカウントを作ってから 6 か月か、クレジットを使い切ると、アカウントが止まり、AWS にしかないデータも見られなくなる。90 日以内に有料プランに上げなければ削除される。有料プランに上げるときは、コンソールの Billing から自分で上げる（Organizations への参加で上げるとクレジットを失う）。
+- **無料プランで使えない機能**：Fargate、Serverless v2、CloudFront Functions と KeyValueStore が無料プランで使えるかは、資料で確かめられなかった。作れなかったら、そのときに有料プランに上げるかを考える。
 - **トークンの扱い**：iPhone に GitHub のトークンを置く。権限を絞り、期限を付ける。
 - **Basic 認証の限界**：ログアウトや試行回数の制限がない。パスワードを長くし、漏れたら KeyValueStore の値を変える。総当たりが気になるなら、WAF のレート制限を足す。
-- **単価の変動**：概算は記憶にある値。構築の前に確かめる。
+- **単価の変動**：Aurora 以外の概算は記憶にある値。構築の前に確かめる。
 
 ## 対象外
 
 - 独自ドメイン（必要になったら「起動と停止の切り替え」の別の案と一緒に検討する）
+- WAF（総当たりが気になったら、レート制限のルールで足す。CloudFront 用の WAF は us-east-1 に作る決まりがあるので、Terraform では us-east-1 の provider を `alias` で用意する）
+- ALB の常設（起動を 1〜2 分にしたくなったら検討する。月 約 $23 増える）
+- 自動での停止
+- 止めている間の「停止中」の表示
 - Cognito などでのログイン（Basic 認証で足りなくなったら検討する）
 - 複数タスクでの冗長化、Multi-AZ の Aurora
 - 本番とは別の検証環境
+- AWS からローカルへのデータの戻しと、定期的なバックアップ
