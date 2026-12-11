@@ -16,6 +16,12 @@ Terraform の準備のために、一度だけ手で `apply` するルートモ�
 - AWS CLI 2.32.0 以降と、AWS にサインインした認証情報。たとえば `aws login` を使う（[AWS CLI のドキュメント](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)）。IAM ユーザーで入るときは、そのユーザーに `SignInLocalDevelopmentAccess` が要る
 - リージョンは `ap-northeast-1`
 
+名前付きのプロファイル（たとえば `aws login --profile insta-curator`）でサインインしたときは、Terraform にもそのプロファイルを渡す。渡さないと「No valid credential sources found」で止まる。
+
+```bash
+export AWS_PROFILE=insta-curator
+```
+
 ```bash
 aws sts get-caller-identity
 ```
