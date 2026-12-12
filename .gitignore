@@ -22,3 +22,4 @@ backend/saved-images/
 backend.hcl
 override.tf
 *_override.tf
+infra/ios/*.shortcut

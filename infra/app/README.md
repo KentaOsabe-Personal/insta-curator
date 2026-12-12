@@ -130,7 +130,7 @@ terraform plan -var enabled=false
 
 ## 起動と停止（Actions から）
 
-`.github/workflows/toggle-app.yml` を `workflow_dispatch` で動かす。入力は `enabled`（`true` で起動、`false` で停止）。iOS のショートカット（ステップ 7）も、このワークフローを GitHub の API で呼ぶ。
+`.github/workflows/toggle-app.yml` を `workflow_dispatch` で動かす。入力は `enabled`（`true` で起動、`false` で停止）。iOS のショートカットも、このワークフローを GitHub の API で呼ぶ（下の「起動と停止（iOS から）」）。
 
 ワークフローがすること：
 
@@ -212,6 +212,96 @@ gh workflow run toggle-app.yml --ref main -f enabled=false
   ```
 
 - **`terraform apply が失敗した`**：作りかけのリソースが残っていることがある。もう一度同じ `enabled` で動かすか、手元で `apply` する。
+
+## 起動と停止（iOS から）
+
+iPhone の「ショートカット」アプリから、GitHub の API で `toggle-app.yml` を動かす。ショートカットは `insta-curator` の 1 つだけにして、メニューで「起動」「停止」「状態」を選ぶ。GitHub のトークンはショートカットの 1 か所にだけ置くので、更新するときも 1 か所を書き換えれば済む。
+
+| メニュー | すること |
+|---|---|
+| 起動 | `POST /repos/KentaOsabe-Personal/insta-curator/actions/workflows/toggle-app.yml/dispatches` に `{"ref": "main", "inputs": {"enabled": "true"}}` を送る |
+| 停止 | 同じ API に `{"ref": "main", "inputs": {"enabled": "false"}}` を送る |
+| 状態 | Safari で Actions の `toggle-app.yml` の実行の一覧を開く（public のリポジトリなので、サインインしなくても見られる） |
+
+`enabled` は、PC からの `gh workflow run -f enabled=true` と同じく文字列で送る。
+
+ショートカットは、Mac で作ったファイル（`infra/ios/build_shortcut.py`）を取り込んで入れる。アプリで一から組まなくてよい。
+
+### 前提
+
+**先に PC から、起動と停止を 1 回ずつ通しておく**（上の「起動と停止（Actions から）」）。ワークフローがまだ一度も動いていないと、ショートカットで失敗したときに、ショートカットとワークフローのどちらが悪いのか分からない。
+
+### トークンを作る（最初の一度だけ）
+
+このリポジトリの Actions だけを動かせる fine-grained token を作る。PC のブラウザで行う。
+
+1. GitHub の右上のアイコン →「Settings」→ 左の下の「Developer settings」→「Personal access tokens」→「Fine-grained tokens」→「Generate new token」
+2. 次のように入れて、「Generate token」を押す
+
+   | 項目 | 値 |
+   |---|---|
+   | Token name | `insta-curator-ios` |
+   | Expiration | 90 days |
+   | Resource owner | `KentaOsabe-Personal` |
+   | Repository access | Only select repositories →「`insta-curator`」だけ |
+   | Permissions | Repository permissions の「Actions」を「Read and write」（「Metadata」の Read-only は自動で付く）。ほかは付けない |
+
+3. 出たトークン（`github_pat_` で始まる）をコピーする。この画面を離れると二度と見られないので、次の「ショートカットを入れる」で貼るまで閉じない
+
+「Actions」の「Read and write」で、ワークフローを動かせる（`dispatches`）。同じトークンで `deploy.yml` も動かせるが、`main` をデプロイし直すだけなので害は無い。
+
+### ショートカットを入れる（最初の一度だけ）
+
+1. Mac で、ショートカットのファイルを作る。入力はいらない。`作った：.../infra/ios/insta-curator.shortcut` と出れば成功（ファイルは gitignore してある。トークンは入っていない）
+
+   ```bash
+   python3 infra/ios/build_shortcut.py
+   ```
+
+2. ファイルを iPhone に送る。Finder でファイルを右クリック →「共有」→「AirDrop」→ 自分の iPhone
+3. iPhone でショートカットのアプリが開き、「ショートカットを追加」の画面が出る。「ショートカットを設定」→ トークンを貼る欄に、上でコピーしたトークンを貼る →「ショートカットを追加」
+4. ショートカットのアプリの一覧に `insta-curator` が出ていれば入っている
+
+AirDrop が使えないときは、Mac で 1 のファイルをダブルクリックして Mac のショートカットのアプリに取り込み、iCloud で iPhone に同期させる（Mac と iPhone の両方で、ショートカットの「iCloud 同期」を有効にしておく）。
+
+ホーム画面に置くと 1 タップで開ける（`insta-curator` を長押し →「共有」→「ホーム画面に追加」）。Siri に「insta-curator」と言っても動く。
+
+**このショートカットは人に共有しない**。トークンがショートカットの中に入っているので、一緒に渡ってしまう（iCloud でほかの自分の端末には同期される）。
+
+### 使う
+
+起動：ショートカットを開いて「起動」を選ぶ。`起動を頼んだ。` のあとに何も無いか、`workflow_run_id` などが出れば受け付けられた。`message` が出たら失敗（下の「失敗したとき（ショートカット）」）。
+
+起動には 15〜20 分かかる。ときどき「状態」を選んで、Safari で進み具合を見る。一番上の実行が「起動」で、緑のチェックが付いていれば使える。黄色の丸は途中、赤のバツは失敗（実行を開いてログの 1 行を見る。上の「起動と停止（Actions から）」の「失敗したとき」）。
+
+停止：使い終わったら「停止」を選ぶ。5〜10 分で、一番上の「停止」に緑のチェックが付く。止め忘れると 1 日 約 $3.8 かかる。
+
+**最初の一度は、次も確かめる**
+
+- 「停止」を選んだあと、実行の一覧の一番上の名前が「停止」になること。「起動」になったら、文字列の `false` がワークフローで真になっている。停止はされるが、`migrate` も実行されてしまうので直す
+- Wi-Fi を切って、モバイル回線からでも起動・停止できること
+
+### 失敗したとき（ショートカット）
+
+`起動を頼んだ。` のあとに出る `message` で見分ける。
+
+| `message` | 直し方 |
+|---|---|
+| `Bad credentials` | トークンの貼り間違いか、期限切れ。下の「トークンを更新する」の手順で貼り直す |
+| `Not Found` | トークンにこのリポジトリが入っていない |
+| `Resource not accessible by personal access token` | トークンの「Actions」が「Read and write」になっていない |
+| `Unexpected inputs provided` や `Required input 'enabled' not provided` | 本文の `inputs` の形が違う。ショートカットを編集して、「URL の内容を取得」の本文の `inputs` が辞書で、その中に `enabled` があるかを見る |
+
+取り込んだショートカットの中身が壊れて見えるとき（アクションが空になっているなど）は、`infra/ios/build_shortcut.py` を直す。
+
+### トークンを更新する
+
+期限が近づくと、GitHub からメールが来る。
+
+1. PC のブラウザで「Fine-grained tokens」→ `insta-curator-ios` →「Regenerate token」を押し、新しいトークンをコピーする。権限とリポジトリはそのまま引き継がれる
+2. iPhone のショートカットのアプリで、`insta-curator` の「…」を押して編集を開く。一番上の「テキスト」の中身を消し、新しいトークンを貼る →「完了」
+
+漏れたかもしれないときは、同じ画面で「Delete」してから作り直す。
 
 ## 起動と停止（PC から）
 
