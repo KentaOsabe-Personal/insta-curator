@@ -61,6 +61,15 @@ DATABASES = {
     }
 }
 
+# Aurora MySQL 8.4 は TLS の接続しか受けない（require_secure_transport が既定で ON）。
+# MYSQL_SSL_CA に CA の証明書を指定したとき（AWS の本番用イメージ）は TLS でつなぎ、サーバーの証明書と
+# ホスト名を確かめる。指定しないとき（ローカルの compose とテスト）は今までどおり TLS を求めない。
+MYSQL_SSL_CA = os.environ.get("MYSQL_SSL_CA", "").strip()
+if MYSQL_SSL_CA:
+    DATABASES["default"]["OPTIONS"].update(
+        {"ssl_mode": "VERIFY_IDENTITY", "ssl": {"ca": MYSQL_SSL_CA}}
+    )
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LANGUAGE_CODE = "ja"

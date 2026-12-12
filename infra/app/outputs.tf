@@ -42,3 +42,14 @@ output "ssm_parameter_names" {
     [for p in aws_ssm_parameter.manual : p.name],
   ))
 }
+
+output "run_task_network_configuration" {
+  description = "migrate の単発タスクを動かすときの aws ecs run-task --network-configuration の値"
+  value = jsonencode({
+    awsvpcConfiguration = {
+      subnets        = aws_subnet.public[*].id
+      securityGroups = [aws_security_group.task.id]
+      assignPublicIp = "ENABLED"
+    }
+  })
+}

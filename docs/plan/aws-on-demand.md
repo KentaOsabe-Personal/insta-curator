@@ -58,6 +58,22 @@
 |---|---|
 | AWS の有料プラン | **上げた**（コンソールの Billing から。Organizations は使わない）。無料プランでは Aurora MySQL を作れなかった（`FreeTierRestrictionError`）。無料プランの Aurora は、Aurora PostgreSQL を express configuration で作るものだけで、ストレージは 1 クラスター 1 GB まで（[Amazon Aurora on the AWS Free Tier](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-free-tier.html)）。Fargate も、無料プランで使えるかを資料で確かめられなかった。残っているクレジットは、上げたあとも期限まで請求に充てられる（[Free Tier FAQs](https://aws.amazon.com/free/free-tier-faqs/) の Free Plan Q8） |
 
+### 2026-12-12（ステップ 5）
+
+| 論点 | 決定 |
+|---|---|
+| 使うときだけ作るもの | **ALB（ターゲットグループ、リスナー、リスナールール）、ECS サービス、CloudFront の `/api/*` のオリジンとビヘイビア、秘密のヘッダーの値**。どれも消したあとに何も残らない |
+| ECS のクラスター、タスク定義、IAM のロール、ALB のセキュリティグループ | **常設**（置いておくだけなら無料）。クラスターは、止めている間もデプロイと `migrate` の単発タスクが同じ名前で指せる。IAM のロールを常設にすると、Actions のロールに IAM のロールを作る権限を持たせずに済む。ALB のセキュリティグループは、ALB を消した直後は ENI が残って消せないことがあり、停止が失敗するため |
+| 変数 `enabled` の既定の値 | **置かない**。常設のリソースを変えるだけの `apply` でも毎回選ばせ、起動中のアプリをうっかり止めないようにする |
+| CloudFront から ALB へ | **HTTP**。ドメインを取らないので、ALB に合う証明書が無い。CloudFront は POST などでは `Authorization` ヘッダーをオリジンに渡すので、**Basic 認証の関数で、確かめたあとに `Authorization` を消す** |
+| 秘密のヘッダー | `X-Origin-Verify`。値は **起動のたびに Terraform が作り直す**（`random_password`）。CloudFront のオリジンとリスナールールに書くので state に残り、HTTP では平文で流れる。SG で CloudFront からしか受けないうえでの 2 つ目の守りなので、これで足りるとする |
+| `/api/*` に渡すもの | マネージドポリシーの **CachingDisabled** と **AllViewer**（Host、Range、Cookie、クエリ文字列をすべて渡す）。Host は `xxxx.cloudfront.net` のまま届くので、`DJANGO_ALLOWED_HOSTS` はそれだけにする。HTTP で来た `/api/*` はリダイレクトせずに断る（`https-only`） |
+| タイムアウト | CloudFront のオリジンの応答タイムアウトを **120 秒**（申請なしの上限）、ALB のアイドルタイムアウトを **180 秒**（短いと ALB が先に切る）、gunicorn の keep-alive を **190 秒**（ALB より短いと、ALB が使い回そうとした接続を先に閉じて、ときどき 502 になる） |
+| 起動の `apply` が終わるとき | ECS のタスクが ALB のヘルスチェックに通るまで待つ（`wait_for_steady_state`）。終われば API が使える |
+| Actions の権限（ステップ 5 で足したもの） | 常設の新しいリソースの読み取り、デプロイでのサービスの入れ替え（`ecs:UpdateService`）、起動・停止で使うときだけのリソースを作って消す権限（`toggle-app`）。**ディストリビューションの更新（`cloudfront:UpdateDistribution`）だけは、常設のリソースの設定を書き換える例外**として付ける。`/api/*` を付け外しするのに要るため。IAM は、常設の 2 つのロールをタスクに渡す `iam:PassRole` だけ |
+| Aurora への接続 | **TLS でつなぎ、証明書とホスト名を確かめる**（`VERIFY_IDENTITY`）。Aurora MySQL 8.4 は既定で TLS の接続しか受けない（`require_secure_transport` が ON）。最初の `migrate` がこれで失敗した。本番用イメージに RDS の CA の証明書を入れ、`MYSQL_SSL_CA` を指定したときだけ TLS にする。ローカルの compose とテストは今のまま。パラメータグループで TLS を切る案は、VPC の中でも暗号化しておきたいので取らない |
+| フロントのバケットポリシー | data の `aws_iam_policy_document` をやめ、`jsonencode` で書く。data のままだと、ディストリビューションに変更がある `apply`（起動と停止のたび）でポリシーの書き換えが plan に出て、Actions のロールに無い権限が要るため |
+
 ## 設計
 
 ### 構成
@@ -74,8 +90,8 @@ iOS（Safari）
 
 | 区分 | リソース |
 |---|---|
-| 常設 | VPC（2 AZ。パブリックサブネットと DB 用のプライベートサブネット、S3 のゲートウェイエンドポイント）、S3（フロント）、S3（保存画像）、CloudFront、CloudFront Functions と KeyValueStore（Basic 認証）、Aurora Serverless v2、ECR、SSM Parameter Store（秘密情報）、CloudWatch Logs、IAM、AWS Budgets |
-| 使うときだけ | ALB、ECS サービス（タスク 1 つ）、CloudFront の `/api/*` のオリジンとビヘイビア |
+| 常設 | VPC（2 AZ。パブリックサブネットと DB 用のプライベートサブネット、S3 のゲートウェイエンドポイント）、S3（フロント）、S3（保存画像）、CloudFront、CloudFront Functions と KeyValueStore（Basic 認証）、Aurora Serverless v2、ECR、SSM Parameter Store（秘密情報）、CloudWatch Logs、IAM（タスクの実行ロールとタスクロール）、ECS のクラスターとタスク定義、ALB とタスクのセキュリティグループ、AWS Budgets |
+| 使うときだけ | ALB（ターゲットグループ、リスナー、リスナールール）、ECS サービス（タスク 1 つ）、CloudFront の `/api/*` のオリジンとビヘイビア |
 | 一度だけ作る | Terraform の state 用の S3 バケット、GitHub Actions の OIDC プロバイダーと IAM ロール |
 
 - **NAT Gateway は使わない**（月 約 $45 かかる）。Fargate のタスクはパブリックサブネットに置いてパブリック IP を付け、セキュリティグループで ALB からの通信だけを受ける。外への通信はそのパブリック IP から出る。
@@ -83,6 +99,7 @@ iOS（Safari）
 - ECS のタスクロールには、保存画像のバケットへの `s3:GetObject`、`s3:PutObject`、`s3:DeleteObject` と `s3:ListBucket` を付ける。`ListBucket` がないと、無い画像の読み出しが 404 ではなく 403 になり、API が 500 を返す。タスク定義の環境変数には `SAVED_IMAGES_BUCKET` と `AWS_REGION` を渡す。
 - **Aurora はプライベートサブネット**に置き、ECS のタスクからだけ接続できるようにする。
 - **ALB の直接アクセスを防ぐ**：ALB のセキュリティグループは、CloudFront のマネージドプレフィックスリスト（origin-facing）からだけ受ける。さらに、CloudFront がオリジンに付ける秘密のヘッダーを ALB のリスナールールで確かめ、ほかの CloudFront ディストリビューションからの通信も弾く。
+- **CloudFront から ALB へは HTTP**（ALB に合う証明書が無いため）。Basic 認証の `Authorization` ヘッダーは、CloudFront Functions で確かめたあとに消し、ALB へは送らない。
 - **CloudFront の `/api/*` はキャッシュしない**。Range ヘッダーと Cookie をオリジンに渡す（動画の中継のため）。
 - **HTTP は HTTPS にリダイレクトする**（Basic 認証の ID とパスワードを平文で流さない）。
 
@@ -120,7 +137,7 @@ iOS の「ショートカット」アプリ → GitHub API → GitHub Actions �
 - iPhone には、このリポジトリの Actions の実行だけに権限を絞った fine-grained token を置く。
 - state は S3 に置き、S3 のネイティブのロック（Terraform 1.10 以降の `use_lockfile`）を使う。DynamoDB はいらない。
 - Terraform のルートモジュールは 2 つに分ける。`infra/bootstrap`（state のバケット、OIDC、IAM ロール。手で `apply` する。state のキーは `bootstrap/terraform.tfstate`）と、ステップ 3 以降のリソースを置くもの（state のキーは `app/terraform.tfstate`）。`enabled` の切り替えで、state のバケットや Actions のロールに触れないようにするため。
-- Actions のロールの権限は、state の `app/` の読み書きと、ステップ 3 の常設のリソースの読み取り。常設のリソースの設定を変えるのは手元からの `apply` だけにし、設定の書き込みの権限は付けない。デプロイ（ステップ 4）のために、中身の書き込み（ECR へのイメージの push、フロントのバケットのオブジェクトの置き換え、CloudFront のキャッシュの消去）だけは付ける。ステップ 3〜6 でリソースを足すたびに、そのステップで要る権限を `infra/bootstrap` に足して、手で `apply` する。`app` の `apply` は state にあるリソースをすべて読み直すので、常設のリソースの読み取りも要る。ロールは、起動・停止とデプロイで 1 つを共有する。
+- Actions のロールの権限は、state の `app/` の読み書きと、ステップ 3 の常設のリソースの読み取り。常設のリソースの設定を変えるのは手元からの `apply` だけにし、設定の書き込みの権限は付けない（例外は、`/api/*` を付け外しするためのディストリビューションの更新だけ）。使うときだけのリソースは、作って消す権限を付ける。デプロイ（ステップ 4）のために、中身の書き込み（ECR へのイメージの push、フロントのバケットのオブジェクトの置き換え、CloudFront のキャッシュの消去）だけは付ける。ステップ 3〜6 でリソースを足すたびに、そのステップで要る権限を `infra/bootstrap` に足して、手で `apply` する。`app` の `apply` は state にあるリソースをすべて読み直すので、常設のリソースの読み取りも要る。ロールは、起動・停止とデプロイで 1 つを共有する。
 - state のバケット名と、ロールの ARN（アカウント ID を含む）は、コードに書かない。手元は gitignore した `backend.hcl`、Actions は Secrets（`TF_STATE_BUCKET`、`AWS_ROLE_ARN`）で渡す。
 
 ### public のリポジトリで Actions を動かす
@@ -139,7 +156,7 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
 
 - バックエンド：ARM のイメージをビルドして ECR に push する
 - フロント：`npm run build` の成果物を S3 に同期し、CloudFront のキャッシュを消す（invalidation）
-- 起動中なら、ECS のサービスも新しいイメージで更新する（ECS のサービスを作るステップ 5 で足す）
+- 起動中なら、ECS のサービスのタスクを入れ替えて新しいイメージを使わせる（`update-service --force-new-deployment`。タスク定義は `latest` のまま）
 
 止めているときは、次に起動したタスクが新しいイメージを使う。
 
@@ -223,7 +240,7 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
    - フロント：`npm run build` の成果物を S3 に同期し、CloudFront のキャッシュを消す
    - CloudFront の URL で画面が出ることと、ECR にイメージがあることを確かめる
    - 手順は `infra/app/README.md` の「デプロイ」
-5. **使うときだけのリソース**：`enabled` で ALB、ECS サービス、`/api/*` のオリジンとビヘイビアを作る・消す。PC から `apply` して、iOS で一通り使えることを確かめる。デプロイのワークフローに、起動中なら ECS のサービスを新しいイメージで更新することを足す
+5. **使うときだけのリソース**：`enabled` で ALB、ECS サービス、`/api/*` のオリジンとビヘイビアを作る・消す。PC から `apply` して、iOS で一通り使えることを確かめる。デプロイのワークフローに、起動中なら ECS のサービスを新しいイメージで更新することを足す。手順は `infra/app/README.md` の「起動と停止（PC から）」
 6. **起動・停止のワークフロー**（GitHub Actions）：起動・停止（`workflow_dispatch`）、`migrate`。出力をログに出さないこと
 7. **iOS のショートカット**：起動と停止
 8. **データの移行**：上の「データの移行」の手順
@@ -240,8 +257,8 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
 
 ## リスク
 
-- **長い API のタイムアウト**：CloudFront のオリジンの応答タイムアウト（初期値 30 秒）を超えるおそれがある API が 2 つある。超えるなら、タイムアウトを延ばすか、1 回の処理を小さくする。
-  - `/api/extractions/run`：最大 10 件を同期で抽出する
+- **長い API のタイムアウト**：CloudFront のオリジンの応答タイムアウトは 120 秒にした（申請なしの上限）。これを超えるおそれがある API が 2 つある。超えると CloudFront が 504 を返す（バックエンドの処理は最後まで続く）。超えるなら、上限の引き上げを申請するか、1 回の処理を小さくする。
+  - `/api/extractions/run`：最大 10 件を同期で抽出する（1 件 30 秒までなので、最悪で約 300 秒）
   - `POST /api/saved`：画像（カルーセルは子メディアも全部）をダウンロードしてから 201 を返す
 - **起動直後の待ち時間**：ALB の作成とディストリビューションの更新（数分）と、Aurora の停止からの再開（約 15 秒。24 時間を超えて止まっていると 30 秒以上）がある。
 - **止め忘れ**：自動では止めないので、AWS Budgets の通知で気づく。
