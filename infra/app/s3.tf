@@ -111,31 +111,29 @@ data "aws_iam_policy_document" "deny_insecure_transport" {
   }
 }
 
-# フロントのバケットは、このディストリビューションからだけ読める
-data "aws_iam_policy_document" "frontend_bucket" {
-  source_policy_documents = [data.aws_iam_policy_document.deny_insecure_transport["frontend"].json]
-
-  statement {
-    sid       = "AllowCloudFrontRead"
-    actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.frontend.arn}/*"]
-
-    principals {
-      type        = "Service"
-      identifiers = ["cloudfront.amazonaws.com"]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.main.arn]
-    }
-  }
-}
-
+# フロントのバケットは、このディストリビューションからだけ読める。
+# data の aws_iam_policy_document でなく jsonencode で書く。data にすると、ディストリビューションに変更がある
+# apply（起動と停止のたび）で読み込みが apply まで後回しになり、ポリシーの書き換えが plan に出るため。
 resource "aws_s3_bucket_policy" "frontend" {
   bucket = aws_s3_bucket.frontend.id
-  policy = data.aws_iam_policy_document.frontend_bucket.json
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = concat(
+      jsondecode(data.aws_iam_policy_document.deny_insecure_transport["frontend"].json).Statement,
+      [
+        {
+          Sid       = "AllowCloudFrontRead"
+          Effect    = "Allow"
+          Principal = { Service = "cloudfront.amazonaws.com" }
+          Action    = "s3:GetObject"
+          Resource  = "${aws_s3_bucket.frontend.arn}/*"
+          Condition = {
+            StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.main.arn }
+          }
+        },
+      ],
+    )
+  })
 
   depends_on = [aws_s3_bucket_public_access_block.this]
 }

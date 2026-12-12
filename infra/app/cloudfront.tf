@@ -1,6 +1,7 @@
-# CloudFront のディストリビューションは常設にする。今はフロント（S3）だけ。
-# /api/* のオリジン（ALB）とビヘイビアは、使うときだけ dynamic ブロックで付け外しする（ステップ 5）。
+# CloudFront のディストリビューションは常設にする。フロント（S3）は常に、
+# /api/* のオリジン（ALB）とビヘイビアは、使うときだけ dynamic ブロックで付け外しする（on_demand.tf）。
 # ドメインは取らず、xxxx.cloudfront.net とそのデフォルトの証明書を使う。
+# 止めている間は /api/* のビヘイビアが無いので、API へのリクエストはフロントの S3 に流れてエラーになる。
 
 resource "aws_cloudfront_origin_access_control" "frontend" {
   name                              = "${var.name}-frontend"
@@ -12,6 +13,17 @@ resource "aws_cloudfront_origin_access_control" "frontend" {
 
 data "aws_cloudfront_cache_policy" "caching_optimized" {
   name = "Managed-CachingOptimized"
+}
+
+# /api/* はキャッシュしない
+data "aws_cloudfront_cache_policy" "caching_disabled" {
+  name = "Managed-CachingDisabled"
+}
+
+# 閲覧者のヘッダー（Host、動画の中継に要る Range を含む）、Cookie、クエリ文字列をすべてオリジンに渡す。
+# Host は xxxx.cloudfront.net のまま届くので、DJANGO_ALLOWED_HOSTS はそれだけでよい（ecs.tf）
+data "aws_cloudfront_origin_request_policy" "all_viewer" {
+  name = "Managed-AllViewer"
 }
 
 # Basic 認証の ID とパスワード。値は CLI で入れる（README.md）
@@ -31,6 +43,7 @@ resource "aws_cloudfront_function" "basic_auth" {
 
 locals {
   frontend_origin_id = "frontend"
+  api_origin_id      = "api"
 }
 
 resource "aws_cloudfront_distribution" "main" {
@@ -48,6 +61,32 @@ resource "aws_cloudfront_distribution" "main" {
     origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id
   }
 
+  dynamic "origin" {
+    for_each = aws_lb.main
+
+    content {
+      origin_id   = local.api_origin_id
+      domain_name = origin.value.dns_name
+
+      # ドメインを取らないので ALB に合う証明書がなく、HTTP で送る。Basic 認証の Authorization ヘッダーは
+      # 関数で消してから送る（functions/basic_auth.js）
+      custom_origin_config {
+        http_port              = 80
+        https_port             = 443
+        origin_protocol_policy = "http-only"
+        origin_ssl_protocols   = ["TLSv1.2"]
+        # 上限（申請なしで 120 秒）にする。抽出（/api/extractions/run）は最大 10 件を同期で抽出するので、
+        # これでも足りないことがある（docs/plan/aws-on-demand.md の「リスク」）
+        origin_read_timeout = 120
+      }
+
+      custom_header {
+        name  = local.origin_verify_header
+        value = random_password.origin_verify[0].result
+      }
+    }
+  }
+
   default_cache_behavior {
     target_origin_id       = local.frontend_origin_id
     viewer_protocol_policy = "redirect-to-https"
@@ -59,6 +98,26 @@ resource "aws_cloudfront_distribution" "main" {
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.basic_auth.arn
+    }
+  }
+
+  dynamic "ordered_cache_behavior" {
+    for_each = aws_lb.main
+
+    content {
+      path_pattern     = "/api/*"
+      target_origin_id = local.api_origin_id
+      # 画面は HTTPS からしか API を呼ばない。HTTP で来たリクエストはリダイレクトせずに断る
+      viewer_protocol_policy   = "https-only"
+      allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+      cached_methods           = ["GET", "HEAD"]
+      cache_policy_id          = data.aws_cloudfront_cache_policy.caching_disabled.id
+      origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer.id
+
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = aws_cloudfront_function.basic_auth.arn
+      }
     }
   }
 

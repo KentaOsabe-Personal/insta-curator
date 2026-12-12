@@ -2,6 +2,8 @@
 // 正しい値は、関連付けた KeyValueStore のキー basic-auth に、「ID:パスワード」を base64 にした文字列で置く。
 // 値はコードと Terraform の state に書かず、CLI で入れる（infra/app/README.md）。
 // キーが無いとき（値を入れる前）や読めないときは、だれも通さない。
+// 通したリクエストからは Authorization ヘッダーを消す。CloudFront は POST などでは Authorization を
+// オリジンに渡し、API のオリジン（ALB）へは HTTP で送るので、消さないと ID とパスワードが平文で流れる。
 import cf from 'cloudfront';
 
 const kvs = cf.kvs();
@@ -33,5 +35,6 @@ async function handler(event) {
   if (!expected || header.value !== 'Basic ' + expected) {
     return unauthorized();
   }
+  delete request.headers.authorization;
   return request;
 }

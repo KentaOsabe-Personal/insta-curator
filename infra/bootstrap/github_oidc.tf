@@ -8,6 +8,9 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
+  # infra/app の ECS のサービス（クラスター名もサービス名も var.app_name から決まる）
+  app_ecs_service_arn = "arn:aws:ecs:${var.region}:*:service/${var.app_name}/${var.app_name}-backend"
+
   # 2026-07-15 より後に作ったリポジトリの sub は、owner と repo の ID を含む不変の形式になる。
   # 例：repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/main
   # 確かめ方：gh api repos/<owner>/<name>/actions/oidc/customization/sub（sub_claim_prefix）
@@ -102,8 +105,26 @@ data "aws_iam_policy_document" "github_actions_read_app" {
       "ssm:DescribeParameters",
       "budgets:ViewBudget",
       "budgets:ListTagsForResource",
+      # ステップ 5 の ECS（クラスター、タスク定義、サービス）と ALB
+      "ecs:Describe*",
+      "ecs:List*",
+      "elasticloadbalancing:Describe*",
+      # CloudFront のプレフィックスリスト（ALB のセキュリティグループ）の data ソース
+      "ec2:GetManagedPrefixListEntries",
     ]
     resources = ["*"]
+  }
+
+  # ECS のタスクの 2 つのロール（ステップ 5）の設定を読む
+  statement {
+    sid = "ReadAppEcsRoles"
+    actions = [
+      "iam:GetRole",
+      "iam:GetRolePolicy",
+      "iam:ListRolePolicies",
+      "iam:ListAttachedRolePolicies",
+    ]
+    resources = ["arn:aws:iam::*:role/${var.app_name}-ecs-*"]
   }
 
   # バケットの設定だけを読む（オブジェクトは読まない）。state のバケットは名前が違うので含まれない
@@ -144,7 +165,8 @@ resource "aws_iam_role_policy" "github_actions_read_app" {
 }
 
 # デプロイ（ステップ 4）で中身を書き込む権限。イメージの push、フロントのビルドの同期、
-# CloudFront のキャッシュの消去だけで、リソースの設定は変えられない（設定を変えるのは手元からの apply だけ）。
+# CloudFront のキャッシュの消去、起動中の ECS のサービスの入れ替えだけで、リソースの設定は変えられない
+# （設定を変えるのは手元からの apply だけ）。
 data "aws_iam_policy_document" "github_actions_deploy" {
   # ECR へのログイン。リソースを絞れない
   statement {
@@ -184,10 +206,92 @@ data "aws_iam_policy_document" "github_actions_deploy" {
     actions   = ["cloudfront:CreateInvalidation"]
     resources = ["arn:aws:cloudfront::*:distribution/*"]
   }
+
+  # 起動中なら、同じタスク定義のままタスクを入れ替えて、latest のイメージを取り直させる（ステップ 5）
+  statement {
+    sid = "RedeployBackendService"
+    actions = [
+      "ecs:DescribeServices",
+      "ecs:UpdateService",
+    ]
+    resources = [local.app_ecs_service_arn]
+  }
 }
 
 resource "aws_iam_role_policy" "github_actions_deploy" {
   name   = "deploy"
   role   = aws_iam_role.github_actions.id
   policy = data.aws_iam_policy_document.github_actions_deploy.json
+}
+
+# 起動・停止（ステップ 6 のワークフローの terraform apply -var enabled=...）で、使うときだけのリソースを
+# 作って消す権限（ステップ 5）。対象は infra/app の on_demand.tf のリソースだけ。
+# - ALB、ターゲットグループ、リスナー、リスナールール（名前で絞る）
+# - ECS のサービス（タスク定義とクラスターは常設で、手元の apply でだけ変える）
+# - CloudFront のディストリビューションの更新：常設のリソースの設定を書き換える唯一の例外。
+#   /api/* のオリジンとビヘイビアを付け外しするのに要る。ID はランダムで bootstrap から分からないので絞らない
+# IAM のロールは作れない。PassRole で、常設の 2 つのロールを ECS のタスクに渡すことだけができる。
+data "aws_iam_policy_document" "github_actions_toggle" {
+  statement {
+    sid = "ManageAlb"
+    actions = [
+      "elasticloadbalancing:CreateLoadBalancer",
+      "elasticloadbalancing:DeleteLoadBalancer",
+      "elasticloadbalancing:ModifyLoadBalancerAttributes",
+      "elasticloadbalancing:CreateTargetGroup",
+      "elasticloadbalancing:DeleteTargetGroup",
+      "elasticloadbalancing:ModifyTargetGroup",
+      "elasticloadbalancing:ModifyTargetGroupAttributes",
+      "elasticloadbalancing:CreateListener",
+      "elasticloadbalancing:DeleteListener",
+      "elasticloadbalancing:ModifyListener",
+      "elasticloadbalancing:ModifyListenerAttributes",
+      "elasticloadbalancing:CreateRule",
+      "elasticloadbalancing:DeleteRule",
+      "elasticloadbalancing:ModifyRule",
+      # 作るときに default_tags のタグを付ける
+      "elasticloadbalancing:AddTags",
+    ]
+    resources = [
+      "arn:aws:elasticloadbalancing:${var.region}:*:loadbalancer/app/${var.app_name}/*",
+      "arn:aws:elasticloadbalancing:${var.region}:*:targetgroup/${var.app_name}-backend/*",
+      "arn:aws:elasticloadbalancing:${var.region}:*:listener/app/${var.app_name}/*",
+      "arn:aws:elasticloadbalancing:${var.region}:*:listener-rule/app/${var.app_name}/*",
+    ]
+  }
+
+  statement {
+    sid = "ManageBackendService"
+    actions = [
+      "ecs:CreateService",
+      "ecs:DeleteService",
+      "ecs:UpdateService",
+      "ecs:TagResource",
+    ]
+    resources = [local.app_ecs_service_arn]
+  }
+
+  statement {
+    sid       = "PassEcsTaskRoles"
+    actions   = ["iam:PassRole"]
+    resources = ["arn:aws:iam::*:role/${var.app_name}-ecs-*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid       = "ToggleApiOnCloudFront"
+    actions   = ["cloudfront:UpdateDistribution"]
+    resources = ["arn:aws:cloudfront::*:distribution/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_actions_toggle" {
+  name   = "toggle-app"
+  role   = aws_iam_role.github_actions.id
+  policy = data.aws_iam_policy_document.github_actions_toggle.json
 }

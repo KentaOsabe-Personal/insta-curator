@@ -2,18 +2,25 @@
 
 AWS で使うときだけ動かすためのルートモジュール（[計画](../../docs/plan/aws-on-demand.md)）。state のキーは `app/terraform.tfstate`（バケットは `infra/bootstrap` で作ったもの）。
 
-今は常設のリソース（実装ステップ 3）だけを置く。ALB、ECS サービス、CloudFront の `/api/*` は、ステップ 5 で変数 `enabled` を足して付け外しする。
+常設のリソースと、使うときだけのリソース（ALB、ECS サービス、CloudFront の `/api/*`）を 1 つのルートモジュールに置き、変数 `enabled` で使うときだけのリソースを作る・消す。
+
+- 起動：`terraform apply -var enabled=true`
+- 停止：`terraform apply -var enabled=false`（常設のリソースは残る。`destroy` は使わない）
+
+`enabled` には既定の値が無い。常設のリソースを変えるだけの `plan` と `apply` でも、毎回 `-var enabled=true` か `-var enabled=false` を付ける（付けないと聞かれる）。起動中に `false` で `apply` すると止まる。
 
 | ファイル | リソース |
 |---|---|
 | `vpc.tf` | VPC（2 AZ）、パブリックサブネットと DB 用のプライベートサブネット、S3 のゲートウェイエンドポイント、ECS のタスクと Aurora のセキュリティグループ。NAT Gateway は使わない |
 | `s3.tf` | フロントのバケット（CloudFront から OAC で読む）、保存画像のバケット（バージョニングあり、`prevent_destroy`）。どちらも非公開、HTTPS のみ |
-| `cloudfront.tf` | ディストリビューション（今はフロントだけ）、Basic 認証の CloudFront Functions と KeyValueStore |
-| `functions/basic_auth.js` | Basic 認証の関数。KeyValueStore のキー `basic-auth` と照らし合わせる。キーが無いときはだれも通さない |
+| `cloudfront.tf` | ディストリビューション（フロントは常に、`/api/*` は使うときだけ）、Basic 認証の CloudFront Functions と KeyValueStore |
+| `functions/basic_auth.js` | Basic 認証の関数。KeyValueStore のキー `basic-auth` と照らし合わせる。キーが無いときはだれも通さない。通したリクエストからは `Authorization` ヘッダーを消す（ALB へは HTTP で送るため） |
 | `ecr.tf` | バックエンドのイメージのリポジトリ、タスクのロググループ |
 | `aurora.tf` | Aurora MySQL 8.4 Serverless v2（最小 0 ACU、300 秒で自動停止）。`deletion_protection` あり |
 | `secrets.tf` | SSM Parameter Store の秘密情報（`/insta-curator/<環境変数の名前>`） |
 | `budgets.tf` | 月の予算（既定 $13 ≒ 2,000 円）。実際の額が 80%、見込みが 100% を超えたらメールで知らせる |
+| `ecs.tf` | ECS のクラスター、タスク定義（ARM、0.5 vCPU / 1GB、イメージは `latest`）、タスクの実行ロールとタスクロール、ALB のセキュリティグループ。どれも常設（置いておくだけなら無料） |
+| `on_demand.tf` | 使うときだけ：ALB（HTTP、CloudFront の秘密のヘッダーが無ければ 403）、ターゲットグループ、ECS サービス（タスク 1 つ） |
 
 ## 秘密情報の扱い
 
@@ -58,11 +65,11 @@ export AWS_PROFILE=insta-curator
    ```
 
    ```bash
-   terraform plan
+   terraform plan -var enabled=false
    ```
 
    ```bash
-   terraform apply
+   terraform apply -var enabled=false
    ```
 
 3. Basic 認証の ID とパスワードを KeyValueStore に入れる。ID とパスワードは自分で決める（パスワードは長めにする）。`Password:` と出たら打つか貼り付けて Enter。最後に `curl` で認証が通ることを確かめる（フロントのバケットはまだ空なので、通ると `403` になる）
@@ -107,8 +114,13 @@ export AWS_PROFILE=insta-curator
 
 ```bash
 terraform init -backend-config=backend.hcl
-terraform plan
 ```
+
+```bash
+terraform plan -var enabled=false
+```
+
+起動中なら `-var enabled=true` にする（`false` のまま `apply` すると止まる）。
 
 - 常設のリソースを変えるのは、手元からの `apply` だけ。Actions のロールには、常設のリソースを読む権限と、デプロイで中身（イメージ、フロントのファイル、キャッシュ）を書き込む権限しかない。
 - Instagram の長期トークンを更新するときは、手順 4 の `put-parameter` で `IG_ACCESS_TOKEN` だけを上書きする。次に起動したタスクから新しい値を使う。
@@ -116,9 +128,123 @@ terraform plan
 - 最初の `apply` が途中で失敗し、Aurora と `MYSQL_PASSWORD` のどちらかだけが作られたときも、`mysql_password_version` を上げて `apply` し直す。ランダムな値は `apply` のたびに作り直されるので、両方に同じ値を入れ直すため。
 - 起動・停止のワークフロー（ステップ 6）でこのモジュールを `apply` するときは、`budget_email` を Secrets から `TF_VAR_budget_email` で渡す。
 
+## 起動と停止（PC から）
+
+起動・停止のワークフロー（ステップ 6）ができるまでは、PC から `apply` する。`infra/app` で実行する。
+
+### 最初の一度だけ
+
+1. Actions のロールに、ステップ 5 の権限を足す。`infra/bootstrap` で `apply` する。確かめを求められたら `yes` を打つ。`Plan: 1 to add, 2 to change, 0 to destroy` と出る（`toggle-app` を足し、`read-app-resources` と `deploy` に足す）
+
+   ```bash
+   cd ../bootstrap
+   terraform init -backend-config=backend.hcl
+   ```
+
+   ```bash
+   terraform apply
+   ```
+
+   ```bash
+   cd ../app
+   ```
+
+   ここで足す権限のうち、起動・停止の権限（`toggle-app`）を Actions が使うのはステップ 6 から。デプロイの権限（`deploy` の ECS のサービスの入れ替え）は、次に `main` に入ったときから使う。
+
+2. 起動する（下の「起動」）。最初だけ、常設のもの（ECS のクラスター、タスク定義、IAM のロール、ALB のセキュリティグループ）も一緒に作るので、`Plan: 17 to add, 2 to change, 0 to destroy` になる（2 つの変更は、ディストリビューションと Basic 認証の関数）
+
+3. DB にテーブルを作る（`migrate`）。Aurora はまだ空なので、これをしないと API がエラーになる。どのコマンドも入力はいらない。同じターミナルで順に実行する
+
+   単発のタスクを動かす。何も出なければ始まっている（タスクの ID を `TASK_ARN` に入れる）
+
+   ```bash
+   TASK_ARN="$(aws ecs run-task --cluster insta-curator --task-definition insta-curator-backend --launch-type FARGATE --network-configuration "$(terraform output -raw run_task_network_configuration)" --overrides '{"containerOverrides":[{"name":"backend","command":["python","manage.py","migrate","--noinput"]}]}' --query 'tasks[0].taskArn' --output text)"
+   ```
+
+   終わるのを待つ（1〜2 分）。終われば何も出ずにプロンプトに戻る
+
+   ```bash
+   aws ecs wait tasks-stopped --cluster insta-curator --tasks "$TASK_ARN"
+   ```
+
+   結果を見る。`0` が出れば成功
+
+   ```bash
+   aws ecs describe-tasks --cluster insta-curator --tasks "$TASK_ARN" --query 'tasks[0].containers[0].exitCode'
+   ```
+
+   `0` 以外なら、ログを見る（`aws logs tail /ecs/insta-curator-backend --since 15m`）。Aurora が止まっていると、再開に 15〜30 秒かかる。ステップ 6 からは、起動のワークフローが毎回 `migrate` を実行する。
+
+   ここで作ったデータ（タブ、アカウント、保存）は、データの移行（ステップ 8）でローカルの DB に丸ごと置き換わる。保存画像のバケットに置いた画像は残るので、移行の前に消してよい。
+
+### 起動
+
+確かめを求められたら `yes` を打つ。2 回目からは `Plan: 6 to add, 1 to change, 0 to destroy`（ALB、ターゲットグループ、リスナー、リスナールール、ECS サービス、秘密のヘッダーの値を作り、ディストリビューションに `/api/*` を足す）。
+
+```bash
+terraform apply -var enabled=true
+```
+
+`Apply complete!` と出れば使える。ECS のタスクが ALB のヘルスチェックに通り、ディストリビューションの更新が行き渡るまで待つので、10〜15 分かかる。
+
+### 確かめる
+
+1. Basic 認証を付けて API を呼ぶ。`Enter host password` と出たら Basic 認証のパスワードを打つ。`200` が出れば成功
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -u <ID> "https://$(terraform output -raw cloudfront_domain)/api/status"
+   ```
+
+2. 認証なしでは `401` になる
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' "https://$(terraform output -raw cloudfront_domain)/api/status"
+   ```
+
+3. ALB に直接はつながらない。ALB のセキュリティグループは CloudFront からしか受けないので、10 秒待って `000` が出る（入力はいらない）
+
+   ```bash
+   ALB_DNS="$(aws elbv2 describe-load-balancers --names insta-curator --query 'LoadBalancers[0].DNSName' --output text)"
+   ```
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' --max-time 10 "http://$ALB_DNS/api/health"
+   ```
+
+   CloudFront を通っても、秘密のヘッダーが無ければ ALB が `403` を返す（ほかの人の CloudFront のディストリビューションからの通信を弾くため）。これは手元からは確かめられない。
+
+4. iOS の Safari で `https://<cloudfront_domain>/` を開き、一通り使えることを確かめる
+   - モバイル回線で開ける。Safari が ID とパスワードを覚えている
+   - アカウントを足して投稿を取得できる。場所の抽出が動く
+   - 動画が再生できる（動画の Range のリクエストも認証が通る）
+   - 投稿を保存でき、保存した画像が表示される
+   - ホーム画面に追加しても使える
+
+### 停止
+
+確かめを求められたら `yes` を打つ。`Plan: 0 to add, 1 to change, 6 to destroy` と出る（常設のものは残る）。ディストリビューションの更新を待つので、5〜10 分かかる。
+
+```bash
+terraform apply -var enabled=false
+```
+
+止まったことを確かめる。どちらも、何も残っていなければエラー（`LoadBalancerNotFound`）か `INACTIVE` が出る
+
+```bash
+aws elbv2 describe-load-balancers --names insta-curator --query 'LoadBalancers[0].State.Code'
+```
+
+```bash
+aws ecs describe-services --cluster insta-curator --services insta-curator-backend --query 'services[0].status'
+```
+
+止め忘れると、1 日で約 $3.8 かかる。気づけるように、AWS Budgets の通知がある（`budgets.tf`）。
+
 ## デプロイ
 
-`main` に入ると、`.github/workflows/deploy.yml` がバックエンドのイメージを ECR に push し（タグは `latest` とコミットの SHA）、フロントのビルドを S3 に置いて CloudFront のキャッシュを消す。ログには結果だけを出し、バケット名やアカウント ID は出さない。
+`main` に入ると、`.github/workflows/deploy.yml` がバックエンドのイメージを ECR に push し（タグは `latest` とコミットの SHA）、フロントのビルドを S3 に置いて CloudFront のキャッシュを消す。起動中なら、ECS のサービスのタスクを入れ替えて新しいイメージを使わせる（止めているときは、次に起動したタスクが使う）。ログには結果だけを出し、バケット名やアカウント ID は出さない。
+
+デプロイは ECS のクラスター（`insta-curator`）があることを前提にする。無いと、サービスを探すところで失敗する。クラスターは、上の「起動と停止」の最初の起動で作る。
 
 ### 最初の一度だけ
 
@@ -169,6 +295,7 @@ gh workflow run deploy.yml --ref main
 ## 注意
 
 - **Aurora と保存画像のバケットは消せない設定**（`deletion_protection` と `prevent_destroy`）。AWS のデータだけを正とするため。消すときは、その設定を外してから。Aurora を消すと、最後のスナップショット（`insta-curator-final`）が残る。
+- **Aurora は TLS の接続しか受けない**（`require_secure_transport` が ON）。バックエンドの本番用イメージは、RDS の CA の証明書で Aurora の証明書を確かめてつなぐ（`backend/Dockerfile` の `MYSQL_SSL_CA`）。ログに `Connections using insecure transport are prohibited` と出たら、ECR のイメージが古い。
 - **Aurora のバージョンはコードで上げる**。インスタンスの自動のマイナーバージョンアップは切ってある（自動で上がると `engine_version` とずれて、plan に差分が出るため）。
 - **Basic 認証の値を入れる前は、だれも通らない**（401）。キーが無いときは通さない作りにしてある。
 - **予算はクレジットを引く前の額で見る**。無料プランのクレジットで費用が相殺されても、止め忘れに気づけるようにするため。

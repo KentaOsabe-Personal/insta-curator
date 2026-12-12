@@ -1,7 +1,7 @@
 name: Deploy
 
 # main に入ったら、バックエンドのイメージを ECR に、フロントのビルドを S3 に反映する（docs/plan/aws-on-demand.md）。
-# 起動中の ECS のサービスの更新は、ECS を作るステップ 5 で足す。止めているときは、次に起動したタスクが latest を使う。
+# 起動中なら ECS のサービスのタスクを入れ替えて、新しいイメージを使わせる。止めているときは、次に起動したタスクが latest を使う。
 #
 # このリポジトリは public なので、Actions のログは誰でも読める。
 # - バケット名、ディストリビューションの ID、アカウント ID はログに出さない（Secrets とマスクで隠し、コマンドの出力は捨てる）
@@ -30,6 +30,9 @@ jobs:
     runs-on: ubuntu-24.04-arm
     env:
       ECR_REPOSITORY: insta-curator-backend
+      # infra/app の ECS のクラスターとサービス（起動中だけある）
+      ECS_CLUSTER: insta-curator
+      ECS_SERVICE: insta-curator-backend
       # ビルドの要約と記録（成果物）には、アカウント ID を含むイメージの名前が出て、マスクされない
       DOCKER_BUILD_SUMMARY: false
       DOCKER_BUILD_RECORD_UPLOAD: false
@@ -62,6 +65,22 @@ jobs:
           sbom: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # タスク定義は latest を使うので、同じタスク定義のままタスクを入れ替えれば新しいイメージになる。
+      # 止めているとき（サービスが無い、または消した直後で INACTIVE）は何もしない。
+      # 権限が無いときなどのエラーは、止めていると取り違えないように、そのまま失敗させる（アカウント ID はマスクされる）。
+      # update-service の出力には ARN（アカウント ID を含む）が入るので捨てる
+      - name: Redeploy the backend service if running
+        run: |
+          active="$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+            --query "length(services[?status=='ACTIVE'])" --output text)"
+          if [ "$active" != "1" ]; then
+            echo "止めているので、ECS のサービスは更新しない（次に起動したタスクが新しいイメージを使う）"
+            exit 0
+          fi
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --force-new-deployment > /dev/null
+          echo "ECS のサービスのタスクの入れ替えを始めた。入れ替わるのを待つ（最大 10 分）"
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+          echo "ECS のサービスが新しいイメージで動いている"
 
   frontend:
     runs-on: ubuntu-latest

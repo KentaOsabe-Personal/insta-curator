@@ -22,3 +22,10 @@ variable "budget_email" {
   type        = string
   sensitive   = true
 }
+
+# 既定の値は置かない。手元で常設のリソースを変えるだけの apply でも、毎回どちらかを選ばせ、
+# 起動中のアプリをうっかり止めない（または止めているのに起動しない）ようにする。
+variable "enabled" {
+  description = "使うときだけのリソース（ALB、ECS サービス、CloudFront の /api/*）を作るか。起動は true、停止は false"
+  type        = bool
+}
