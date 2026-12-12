@@ -16,11 +16,13 @@ from .views import (
     TabAccountDetailView,
     TabDetailView,
     TabListCreateView,
+    TabOrderView,
 )
 
 urlpatterns = [
     path("status", StatusView.as_view(), name="instagram-status"),
     path("tabs", TabListCreateView.as_view(), name="tab-list"),
+    path("tabs/order", TabOrderView.as_view(), name="tab-order"),
     path("tabs/<int:pk>", TabDetailView.as_view(), name="tab-detail"),
     path(
         "tabs/<int:tab_id>/accounts/<int:account_id>",

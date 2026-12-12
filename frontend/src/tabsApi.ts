@@ -14,6 +14,11 @@ export async function renameTab(id: number, name: string): Promise<Tab> {
   return parseTab(await requestJson(`/api/tabs/${id}`, { method: 'PATCH', body: { name } }))
 }
 
+/** タブを並べ替える。すべてのタブの id を、並べたい順に渡す。 */
+export async function reorderTabs(tabIds: number[]): Promise<Tab[]> {
+  return parseTabList(await requestJson('/api/tabs/order', { method: 'PUT', body: { tabIds } }))
+}
+
 export async function deleteTab(id: number): Promise<void> {
   await requestJson(`/api/tabs/${id}`, { method: 'DELETE' })
 }

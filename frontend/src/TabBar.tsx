@@ -3,6 +3,7 @@ import type { PointerEvent } from 'react'
 import TabDialog from './TabDialog'
 import type { TabDialogState } from './TabDialog'
 import TabMenu from './TabMenu'
+import { insertionIndex, moveTo, orderTabs, sameOrder } from './tabOrder'
 import type { Tab } from './tabsDto'
 
 type Props = {
@@ -15,74 +16,238 @@ type Props = {
   onCreate: (name: string) => Promise<void>
   onRename: (tab: Tab, name: string) => Promise<void>
   onDelete: (tab: Tab) => Promise<void>
+  /** すべてのタブの id を、並べたい順に渡す。 */
+  onReorder: (tabIds: number[]) => Promise<void>
 }
 
 // スマホでタブを長押ししたとみなすまでの時間（ms）と、長押しをやめたとみなす指のずれ（px）
 const LONG_PRESS_MS = 500
 const LONG_PRESS_SLOP = 10
+// マウスでこれより動かしたらドラッグを始める（px）。これより小さい動きはクリックとして扱う。
+const MOUSE_DRAG_THRESHOLD = 5
+// ドラッグ中に、タブの行の端からこの幅（px）に入ったら、行を横にスクロールする。1 フレームに動かす量（px）
+const EDGE_SCROLL_ZONE = 40
+const EDGE_SCROLL_STEP = 6
 
 type Menu = { tab: Tab; anchor: DOMRect }
-type Press = { x: number; y: number; timer: number }
+
+/** タブを押している間の状態。ウィンドウのイベントから読むので、state ではなく ref に置く。 */
+type Press = {
+  tab: Tab
+  button: HTMLElement
+  pointerId: number
+  touch: boolean
+  startX: number
+  lastX: number
+  startY: number
+  /** ドラッグを始めてよいか。マウスはすぐ、タッチは長押しのあと。 */
+  armed: boolean
+  dragging: boolean
+  initialOrder: number[]
+  order: number[]
+  timer: number | null
+  frame: number | null
+  stop: () => void
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'タブを並べ替えられませんでした。'
+}
 
 export default function TabBar(props: Props) {
   // window.prompt / confirm はアプリ内ブラウザなどで無効化されていることがあるため、すべて画面内で入力・確認する。
   const [dialog, setDialog] = useState<TabDialogState | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
+  // ドラッグ中の並び（指を離すまでは画面上だけで並べ替える）と、持ち上げているタブ
+  const [dragOrder, setDragOrder] = useState<number[] | null>(null)
+  const [liftedTabId, setLiftedTabId] = useState<number | null>(null)
   const pressRef = useRef<Press | null>(null)
-  // 長押しでメニューを開いたタブ。指を離したときのクリックでタブが切り替わらないようにする。
-  const longPressedTabIdRef = useRef<number | null>(null)
+  // ドラッグや長押しのあと、指（マウス）を離したときのクリックでタブが切り替わらないようにする。
+  const suppressClickRef = useRef(false)
 
   // タブが多くて横スクロールしているとき、選んだタブ（新しく作ったタブを含む）が隠れないように寄せる。
   const navRef = useRef<HTMLElement>(null)
+  const addButtonRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const active = navRef.current?.querySelector('[aria-current="page"]')
     active?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [props.selectedTabId, props.savedOpen, props.tabs])
 
+  // タッチでドラッグしている間は、タブの行やページがスクロールしないようにする。
+  // React の onTouchMove は passive で preventDefault できないため、自分で登録する。
+  useEffect(() => {
+    const nav = navRef.current
+    if (!nav) {
+      return
+    }
+    const preventScroll = (event: TouchEvent) => {
+      if (pressRef.current?.armed) {
+        event.preventDefault()
+      }
+    }
+    nav.addEventListener('touchmove', preventScroll, { passive: false })
+    return () => nav.removeEventListener('touchmove', preventScroll)
+  }, [])
+
+  // 押している途中で画面から消えたときに、あとからメニューが開いたりしないようにする。
+  useEffect(() => () => pressRef.current?.stop(), [])
+
   const openMenu = (tab: Tab, button: HTMLElement) => {
     setMenu({ tab, anchor: button.getBoundingClientRect() })
   }
 
-  const cancelPress = () => {
-    if (pressRef.current) {
-      window.clearTimeout(pressRef.current.timer)
-      pressRef.current = null
+  // 指（マウス）の位置から、ドラッグ中のタブを入れる位置を決めて並べ直す。
+  const updateOrder = (press: Press) => {
+    const buttons = navRef.current?.querySelectorAll<HTMLElement>('[data-tab-id]') ?? []
+    const centers = [...buttons]
+      .filter((button) => Number(button.dataset.tabId) !== press.tab.id)
+      .map((button) => {
+        const rect = button.getBoundingClientRect()
+        return rect.left + rect.width / 2
+      })
+    const next = moveTo(press.order, press.tab.id, insertionIndex(centers, press.lastX))
+    if (!sameOrder(next, press.order)) {
+      press.order = next
+      setDragOrder(next)
     }
+  }
+
+  // ドラッグ中、指（マウス）がタブの行の端にあれば行を横にスクロールし、その位置で並べ直す。
+  const scrollAtEdge = (press: Press) => {
+    const nav = navRef.current
+    if (nav && press.dragging) {
+      const rect = nav.getBoundingClientRect()
+      // 右端の＋はスクロールの右端に貼り付いているので、その左を行の端とみなす。
+      const right = addButtonRef.current?.getBoundingClientRect().left ?? rect.right
+      if (press.lastX < rect.left + EDGE_SCROLL_ZONE) {
+        nav.scrollLeft -= EDGE_SCROLL_STEP
+        updateOrder(press)
+      } else if (press.lastX > right - EDGE_SCROLL_ZONE) {
+        nav.scrollLeft += EDGE_SCROLL_STEP
+        updateOrder(press)
+      }
+    }
+    press.frame = window.requestAnimationFrame(() => scrollAtEdge(press))
+  }
+
+  const startDrag = (press: Press) => {
+    press.dragging = true
+    setLiftedTabId(press.tab.id)
+    setDragOrder(press.order)
+    if (!press.touch) {
+      // マウスがタブの行から外れても、離すまでドラッグを続ける。
+      press.button.setPointerCapture(press.pointerId)
+    }
+    press.frame = window.requestAnimationFrame(() => scrollAtEdge(press))
   }
 
   // PC の右クリックは contextmenu で受ける。iOS の Safari は長押しで contextmenu を出さないので、
-  // タッチ（とペン）は押している時間を自分で測る。
+  // タッチ（とペン）は押している時間を自分で測る。長押しのあと動かせばドラッグ、動かさずに離せばメニューを開く。
   const startPress = (event: PointerEvent<HTMLButtonElement>, tab: Tab) => {
-    longPressedTabIdRef.current = null
-    cancelPress()
-    if (event.pointerType === 'mouse') {
+    pressRef.current?.stop()
+    suppressClickRef.current = false
+    const touch = event.pointerType !== 'mouse'
+    if (!touch && event.button !== 0) {
       return
     }
-    const button = event.currentTarget
-    const timer = window.setTimeout(() => {
-      pressRef.current = null
-      longPressedTabIdRef.current = tab.id
-      openMenu(tab, button)
-    }, LONG_PRESS_MS)
-    pressRef.current = { x: event.clientX, y: event.clientY, timer }
-  }
-
-  const movePress = (event: PointerEvent<HTMLButtonElement>) => {
-    const press = pressRef.current
-    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > LONG_PRESS_SLOP) {
-      cancelPress()
-    }
-  }
-
-  // 押している途中で画面から消えたときに、あとからメニューが開かないようにする。
-  useEffect(
-    () => () => {
-      if (pressRef.current) {
-        window.clearTimeout(pressRef.current.timer)
+    const onMove = (moveEvent: globalThis.PointerEvent) => {
+      if (moveEvent.pointerId !== press.pointerId) {
+        return
       }
-    },
-    [],
-  )
+      press.lastX = moveEvent.clientX
+      const distance = Math.hypot(
+        moveEvent.clientX - press.startX,
+        moveEvent.clientY - press.startY,
+      )
+      if (!press.armed) {
+        // 長押しの前に指が動いたら、行のスクロールとして扱う。
+        if (distance > LONG_PRESS_SLOP) {
+          press.stop()
+        }
+        return
+      }
+      if (!press.dragging && distance > (touch ? LONG_PRESS_SLOP : MOUSE_DRAG_THRESHOLD)) {
+        startDrag(press)
+      }
+      if (press.dragging) {
+        updateOrder(press)
+      }
+    }
+    const onUp = (upEvent: globalThis.PointerEvent) => {
+      if (upEvent.pointerId !== press.pointerId) {
+        return
+      }
+      if (press.dragging) {
+        suppressClick()
+        if (!sameOrder(press.order, press.initialOrder)) {
+          props.onReorder(press.order).catch((error: unknown) => {
+            setDialog({ kind: 'notice', message: errorMessage(error) })
+          })
+        }
+      } else if (press.touch && press.armed) {
+        suppressClick()
+        openMenu(press.tab, press.button)
+      }
+      press.stop()
+    }
+    const onCancel = (cancelEvent: globalThis.PointerEvent) => {
+      if (cancelEvent.pointerId === press.pointerId) {
+        press.stop()
+      }
+    }
+    const press: Press = {
+      tab,
+      button: event.currentTarget,
+      pointerId: event.pointerId,
+      touch,
+      startX: event.clientX,
+      lastX: event.clientX,
+      startY: event.clientY,
+      armed: !touch,
+      dragging: false,
+      initialOrder: props.tabs.map((item) => item.id),
+      order: props.tabs.map((item) => item.id),
+      timer: null,
+      frame: null,
+      stop: () => {
+        if (press.timer !== null) {
+          window.clearTimeout(press.timer)
+        }
+        if (press.frame !== null) {
+          window.cancelAnimationFrame(press.frame)
+        }
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onCancel)
+        if (pressRef.current === press) {
+          pressRef.current = null
+        }
+        // 並べ替えは App が先に画面へ反映するので、ドラッグ中の並びはすぐに捨ててよい。
+        setDragOrder(null)
+        setLiftedTabId(null)
+      },
+    }
+    if (touch) {
+      press.timer = window.setTimeout(() => {
+        press.timer = null
+        press.armed = true
+        // 長押しが効いたことを、タブを持ち上げた見た目で伝える。
+        setLiftedTabId(tab.id)
+      }, LONG_PRESS_MS)
+    }
+    pressRef.current = press
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+  }
+
+  // 離したあとに続けて届くクリックだけを無視する。クリックが届かなかったときに、次の操作まで残さない。
+  const suppressClick = () => {
+    suppressClickRef.current = true
+    window.setTimeout(() => {
+      suppressClickRef.current = false
+    }, 0)
+  }
 
   const requestDelete = (tab: Tab) => {
     if (tab.accountCount > 0) {
@@ -118,34 +283,37 @@ export default function TabBar(props: Props) {
           aria-label="タブ"
           className="flex min-w-0 flex-1 items-stretch gap-1 overflow-x-auto [scrollbar-width:none]"
         >
-          {props.tabs.map((tab) => {
+          {(dragOrder ? orderTabs(props.tabs, dragOrder) : props.tabs).map((tab) => {
             const active = !props.savedOpen && tab.id === props.selectedTabId
+            const lifted = tab.id === liftedTabId
             return (
               <button
                 key={tab.id}
                 type="button"
-                title="右クリックでタブ名の変更・削除"
+                data-tab-id={tab.id}
+                title="ドラッグで並べ替え・右クリックでタブ名の変更・削除"
                 onClick={() => {
-                  if (longPressedTabIdRef.current === tab.id) {
-                    longPressedTabIdRef.current = null
+                  if (suppressClickRef.current) {
+                    suppressClickRef.current = false
                     return
                   }
                   props.onSelect(tab.id)
                 }}
                 onContextMenu={(event) => {
                   event.preventDefault()
-                  cancelPress()
+                  // Android は長押しでも contextmenu を出す。タッチの長押しは startPress の側で扱う。
+                  if (pressRef.current?.touch) {
+                    return
+                  }
                   openMenu(tab, event.currentTarget)
                 }}
                 onPointerDown={(event) => startPress(event, tab)}
-                onPointerMove={movePress}
-                onPointerUp={cancelPress}
-                onPointerCancel={cancelPress}
-                onPointerLeave={cancelPress}
                 aria-current={active ? 'page' : undefined}
                 // 長押しで文字の選択や iOS のリンクメニューが出ないようにする。
                 // 選んだタブへ横スクロールで寄せるとき、右端の＋に隠れないよう余白（scroll-mr）を取る。
-                className={`scroll-mr-12 select-none [-webkit-touch-callout:none] ${tabClass(active)}`}
+                className={`scroll-mr-12 select-none [-webkit-touch-callout:none] ${tabClass(active)} ${
+                  lifted ? 'rounded-md bg-accent-soft shadow-md' : ''
+                } ${dragOrder ? 'cursor-grabbing' : ''}`}
               >
                 {tab.name}
                 <span className="ml-1 text-xs text-muted">{tab.accountCount}</span>
@@ -154,6 +322,7 @@ export default function TabBar(props: Props) {
           })}
           {/* タブの右に置く。タブが多くて入りきらないときは、横スクロールの右端に貼り付けて常に見せる。 */}
           <button
+            ref={addButtonRef}
             type="button"
             onClick={() => setDialog({ kind: 'creating' })}
             aria-label="タブを追加"

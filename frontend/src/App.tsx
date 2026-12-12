@@ -24,7 +24,15 @@ import { toSavedMark } from './savedPosts'
 import { describeTokenWarning, getStatus } from './statusApi'
 import type { AppStatus } from './statusApi'
 import TabBar from './TabBar'
-import { createTab, deleteTab, listTabs, removeAccountFromTab, renameTab } from './tabsApi'
+import { orderTabs } from './tabOrder'
+import {
+  createTab,
+  deleteTab,
+  listTabs,
+  removeAccountFromTab,
+  renameTab,
+  reorderTabs,
+} from './tabsApi'
 import type { Tab } from './tabsDto'
 
 const SELECTED_TAB_STORAGE_KEY = 'insta-curator:selectedTabId'
@@ -393,6 +401,17 @@ export default function App() {
     await reloadTabs()
   }
 
+  const handleReorderTabs = async (tabIds: number[]) => {
+    // 応答を待たずに並べ替えて見せる。失敗したら、サーバーの並びに戻してから知らせる。
+    setTabs((current) => orderTabs(current, tabIds))
+    try {
+      await reorderTabs(tabIds)
+    } catch (error) {
+      await reloadTabs()
+      throw error
+    }
+  }
+
   const handleDeleteTab = async (tab: Tab) => {
     await deleteTab(tab.id)
     const remaining = await listTabs()
@@ -468,6 +487,7 @@ export default function App() {
         onCreate={handleCreateTab}
         onRename={handleRenameTab}
         onDelete={handleDeleteTab}
+        onReorder={handleReorderTabs}
       />
 
       {status?.mode === 'fake' && (
@@ -494,7 +514,8 @@ export default function App() {
           />
         ) : (
           <>
-            <div className="space-y-3 md:sticky md:top-15 md:self-start">
+            {/* PC ではサイドバーを画面の高さに収め、投稿とは別にスクロールできるようにする（下端に 1rem の余白）。 */}
+            <div className="space-y-3 md:sticky md:top-15 md:max-h-[calc(100dvh-4.75rem)] md:self-start md:overflow-y-auto">
               {fetchStatus}
               {selectedTab && (
                 <AccountsPanel
