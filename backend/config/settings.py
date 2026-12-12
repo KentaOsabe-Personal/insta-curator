@@ -55,6 +55,12 @@ DATABASES = {
             # Aurora Serverless v2 は 0 ACU で止まっていると、接続を受けてから再開する。再開には
             # ふつう約 15 秒、24 時間を超えて止まっていると 30 秒以上かかるので、それより長く待つ。
             "connect_timeout": _env_int("MYSQL_CONNECT_TIMEOUT_SECONDS", 60),
+            # Aurora MySQL の既定の sql_mode は strict でなく、長すぎる値などが黙って切り詰められる。
+            # 接続ごとに、ローカルの MySQL 8.4 の既定と同じ値にそろえる。
+            "init_command": (
+                "SET sql_mode='ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,"
+                "NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'"
+            ),
         },
         # 接続はリクエストごとに閉じる（既定の 0 のまま）。開きっぱなしだと Aurora が止まらない。
         "CONN_MAX_AGE": 0,
