@@ -80,7 +80,7 @@ resource "aws_iam_role_policy" "github_actions_tfstate" {
 }
 
 # infra/app の常設のリソース（ステップ 3）を読む権限。起動・停止の apply は state にあるリソースを
-# すべて読み直すので要る。常設のリソースを変えるのは手元からの apply だけなので、書き込みは付けない。
+# すべて読み直すので要る。常設のリソースの設定を変えるのは手元からの apply だけなので、設定の書き込みは付けない。
 # Describe と List の多くはリソースを絞れないので "*" にする。
 data "aws_iam_policy_document" "github_actions_read_app" {
   statement {
@@ -141,4 +141,53 @@ resource "aws_iam_role_policy" "github_actions_read_app" {
   name   = "read-app-resources"
   role   = aws_iam_role.github_actions.id
   policy = data.aws_iam_policy_document.github_actions_read_app.json
+}
+
+# デプロイ（ステップ 4）で中身を書き込む権限。イメージの push、フロントのビルドの同期、
+# CloudFront のキャッシュの消去だけで、リソースの設定は変えられない（設定を変えるのは手元からの apply だけ）。
+data "aws_iam_policy_document" "github_actions_deploy" {
+  # ECR へのログイン。リソースを絞れない
+  statement {
+    sid       = "EcrLogin"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "PushBackendImage"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:BatchGetImage",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:InitiateLayerUpload",
+      "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload",
+      "ecr:PutImage",
+    ]
+    resources = ["arn:aws:ecr:${var.region}:*:repository/${var.app_name}-backend"]
+  }
+
+  # フロントのバケットのオブジェクトだけ。保存画像のバケット（-saved-images-）には触れない。
+  # 一覧（ListBucket）は read-app-resources にある
+  statement {
+    sid = "SyncFrontend"
+    actions = [
+      "s3:PutObject",
+      "s3:DeleteObject",
+    ]
+    resources = ["arn:aws:s3:::${var.app_name}-frontend-*/*"]
+  }
+
+  # ディストリビューションの ID はランダムで、bootstrap からは分からないので、ID は絞らない
+  statement {
+    sid       = "InvalidateCloudFront"
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = ["arn:aws:cloudfront::*:distribution/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_actions_deploy" {
+  name   = "deploy"
+  role   = aws_iam_role.github_actions.id
+  policy = data.aws_iam_policy_document.github_actions_deploy.json
 }

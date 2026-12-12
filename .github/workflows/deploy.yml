@@ -1,0 +1,114 @@
+name: Deploy
+
+# main に入ったら、バックエンドのイメージを ECR に、フロントのビルドを S3 に反映する（docs/plan/aws-on-demand.md）。
+# 起動中の ECS のサービスの更新は、ECS を作るステップ 5 で足す。止めているときは、次に起動したタスクが latest を使う。
+#
+# このリポジトリは public なので、Actions のログは誰でも読める。
+# - バケット名、ディストリビューションの ID、アカウント ID はログに出さない（Secrets とマスクで隠し、コマンドの出力は捨てる）
+# - ジョブに environment: を付けない。OIDC の sub が変わり、ロールの信頼ポリシー（main ブランチだけ）に合わなくなる
+on:
+  push:
+    branches: [main]
+  # 最初のデプロイと、やり直しのため。信頼ポリシーで main からしか AWS に入れない
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+# デプロイを同時に走らせない。途中で止めると、フロントのファイルが中途半端に残るので、キャンセルもしない
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-1
+
+jobs:
+  backend:
+    # ARM（Graviton）のイメージを、エミュレーションなしでビルドする
+    runs-on: ubuntu-24.04-arm
+    env:
+      ECR_REPOSITORY: insta-curator-backend
+      # ビルドの要約と記録（成果物）には、アカウント ID を含むイメージの名前が出て、マスクされない
+      DOCKER_BUILD_SUMMARY: false
+      DOCKER_BUILD_RECORD_UPLOAD: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v4
+      # latest はステップ 5 のタスク定義が使う。コミットの SHA のタグは、前のイメージに戻すときのため
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          target: prod
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+          # マニフェストを 1 つだけにする。証明（attestation）のマニフェストはタグを持たず、
+          # ECR のライフサイクルポリシー（タグの無いイメージは 1 日で消す）の対象になるため
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      FRONTEND_BUCKET: ${{ secrets.FRONTEND_BUCKET }}
+      CLOUDFRONT_DISTRIBUTION_ID: ${{ secrets.CLOUDFRONT_DISTRIBUTION_ID }}
+    steps:
+      - name: Check secrets
+        working-directory: .
+        run: |
+          : "${FRONTEND_BUCKET:?Secrets に FRONTEND_BUCKET がない（infra/app/README.md）}"
+          : "${CLOUDFRONT_DISTRIBUTION_ID:?Secrets に CLOUDFRONT_DISTRIBUTION_ID がない（infra/app/README.md）}"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+      # 名前にハッシュの付いた assets/ を先に置き、それを読む index.html をあとで置く。
+      # 古い assets/ は最後に消す（開いている古い画面が、読み込み中に消えたファイルを読まないように）。
+      # index.html は毎回確かめさせる（ホーム画面に追加した Safari が古い index.html を持ち続けないように）
+      - name: Upload assets
+        run: >-
+          aws s3 sync dist/assets "s3://${FRONTEND_BUCKET}/assets"
+          --cache-control "public, max-age=31536000, immutable" --only-show-errors
+      - name: Upload index.html
+        run: >-
+          aws s3 sync dist "s3://${FRONTEND_BUCKET}" --exclude "assets/*"
+          --cache-control "no-cache" --delete --only-show-errors
+      - name: Delete old assets
+        run: >-
+          aws s3 sync dist/assets "s3://${FRONTEND_BUCKET}/assets"
+          --cache-control "public, max-age=31536000, immutable" --delete --only-show-errors
+      # 出力にはディストリビューションの ID が入るので捨てる
+      - name: Invalidate CloudFront cache
+        run: |
+          aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --paths '/*' > /dev/null
+          echo "CloudFront のキャッシュの消去を始めた"

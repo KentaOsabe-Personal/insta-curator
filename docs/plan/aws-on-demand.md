@@ -120,7 +120,7 @@ iOS の「ショートカット」アプリ → GitHub API → GitHub Actions �
 - iPhone には、このリポジトリの Actions の実行だけに権限を絞った fine-grained token を置く。
 - state は S3 に置き、S3 のネイティブのロック（Terraform 1.10 以降の `use_lockfile`）を使う。DynamoDB はいらない。
 - Terraform のルートモジュールは 2 つに分ける。`infra/bootstrap`（state のバケット、OIDC、IAM ロール。手で `apply` する。state のキーは `bootstrap/terraform.tfstate`）と、ステップ 3 以降のリソースを置くもの（state のキーは `app/terraform.tfstate`）。`enabled` の切り替えで、state のバケットや Actions のロールに触れないようにするため。
-- Actions のロールの権限は、state の `app/` の読み書きと、ステップ 3 の常設のリソースの読み取り。常設のリソースを変えるのは手元からの `apply` だけにし、書き込みの権限は付けない。ステップ 3〜6 でリソースを足すたびに、そのステップで要る権限を `infra/bootstrap` に足して、手で `apply` する。`app` の `apply` は state にあるリソースをすべて読み直すので、常設のリソースの読み取りも要る。ロールは、起動・停止とデプロイで 1 つを共有する。
+- Actions のロールの権限は、state の `app/` の読み書きと、ステップ 3 の常設のリソースの読み取り。常設のリソースの設定を変えるのは手元からの `apply` だけにし、設定の書き込みの権限は付けない。デプロイ（ステップ 4）のために、中身の書き込み（ECR へのイメージの push、フロントのバケットのオブジェクトの置き換え、CloudFront のキャッシュの消去）だけは付ける。ステップ 3〜6 でリソースを足すたびに、そのステップで要る権限を `infra/bootstrap` に足して、手で `apply` する。`app` の `apply` は state にあるリソースをすべて読み直すので、常設のリソースの読み取りも要る。ロールは、起動・停止とデプロイで 1 つを共有する。
 - state のバケット名と、ロールの ARN（アカウント ID を含む）は、コードに書かない。手元は gitignore した `backend.hcl`、Actions は Secrets（`TF_STATE_BUCKET`、`AWS_ROLE_ARN`）で渡す。
 
 ### public のリポジトリで Actions を動かす
@@ -139,9 +139,14 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
 
 - バックエンド：ARM のイメージをビルドして ECR に push する
 - フロント：`npm run build` の成果物を S3 に同期し、CloudFront のキャッシュを消す（invalidation）
-- 起動中なら、ECS のサービスも新しいイメージで更新する
+- 起動中なら、ECS のサービスも新しいイメージで更新する（ECS のサービスを作るステップ 5 で足す）
 
 止めているときは、次に起動したタスクが新しいイメージを使う。
+
+- ワークフローは `.github/workflows/deploy.yml`。`main` への push と、手での実行（`workflow_dispatch`）で動く。
+- イメージのタグは `latest` とコミットの SHA。タスク定義は `latest` を使う。ARM のランナー（`ubuntu-24.04-arm`）でビルドする。
+- フロントのバケット名とディストリビューションの ID は、Secrets（`FRONTEND_BUCKET`、`CLOUDFRONT_DISTRIBUTION_ID`）で渡す。
+- `index.html` は `Cache-Control: no-cache`、名前にハッシュの付いた `assets/` は長くキャッシュさせる。
 
 ### アクセスの制限
 
@@ -217,7 +222,8 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
    - バックエンド：ARM のイメージをビルドして ECR に push する
    - フロント：`npm run build` の成果物を S3 に同期し、CloudFront のキャッシュを消す
    - CloudFront の URL で画面が出ることと、ECR にイメージがあることを確かめる
-5. **使うときだけのリソース**：`enabled` で ALB、ECS サービス、`/api/*` のオリジンとビヘイビアを作る・消す。PC から `apply` して、iOS で一通り使えることを確かめる
+   - 手順は `infra/app/README.md` の「デプロイ」
+5. **使うときだけのリソース**：`enabled` で ALB、ECS サービス、`/api/*` のオリジンとビヘイビアを作る・消す。PC から `apply` して、iOS で一通り使えることを確かめる。デプロイのワークフローに、起動中なら ECS のサービスを新しいイメージで更新することを足す
 6. **起動・停止のワークフロー**（GitHub Actions）：起動・停止（`workflow_dispatch`）、`migrate`。出力をログに出さないこと
 7. **iOS のショートカット**：起動と停止
 8. **データの移行**：上の「データの移行」の手順

@@ -110,11 +110,61 @@ terraform init -backend-config=backend.hcl
 terraform plan
 ```
 
-- 常設のリソースを変えるのは、手元からの `apply` だけ。Actions のロールには、常設のリソースを読む権限しかない。
+- 常設のリソースを変えるのは、手元からの `apply` だけ。Actions のロールには、常設のリソースを読む権限と、デプロイで中身（イメージ、フロントのファイル、キャッシュ）を書き込む権限しかない。
 - Instagram の長期トークンを更新するときは、手順 4 の `put-parameter` で `IG_ACCESS_TOKEN` だけを上書きする。次に起動したタスクから新しい値を使う。
 - `MYSQL_PASSWORD` を変えたいときは、`secrets.tf` の `mysql_password_version` を上げて `apply` する（Aurora と SSM の両方に新しい値が入る）。
 - 最初の `apply` が途中で失敗し、Aurora と `MYSQL_PASSWORD` のどちらかだけが作られたときも、`mysql_password_version` を上げて `apply` し直す。ランダムな値は `apply` のたびに作り直されるので、両方に同じ値を入れ直すため。
 - 起動・停止のワークフロー（ステップ 6）でこのモジュールを `apply` するときは、`budget_email` を Secrets から `TF_VAR_budget_email` で渡す。
+
+## デプロイ
+
+`main` に入ると、`.github/workflows/deploy.yml` がバックエンドのイメージを ECR に push し（タグは `latest` とコミットの SHA）、フロントのビルドを S3 に置いて CloudFront のキャッシュを消す。ログには結果だけを出し、バケット名やアカウント ID は出さない。
+
+### 最初の一度だけ
+
+1. Actions のロールに、デプロイの権限（`deploy`）を足す。`infra/bootstrap` で `apply` する。作られるのは IAM のロールポリシー 1 つだけ（`Plan: 1 to add, 0 to change, 0 to destroy`）
+
+   ```bash
+   cd ../bootstrap
+   terraform init -backend-config=backend.hcl
+   ```
+
+   ```bash
+   terraform apply
+   ```
+
+2. ワークフローが使う値を、GitHub の Secrets に入れる。入力はいらない。`infra/app` で実行し、それぞれ `✓ Set Actions secret ...` と出れば入っている
+
+   ```bash
+   cd ../app
+   gh secret set FRONTEND_BUCKET --body "$(terraform output -raw frontend_bucket)"
+   ```
+
+   ```bash
+   gh secret set CLOUDFRONT_DISTRIBUTION_ID --body "$(terraform output -raw cloudfront_distribution_id)"
+   ```
+
+3. `develop` を `main` にマージする。ワークフローの結果は、Actions のタブか次のコマンドで見る（どちらのジョブも ✓ になれば成功）
+
+   ```bash
+   gh run watch "$(gh run list --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+   ```
+
+4. 反映されたことを確かめる
+   - ブラウザーで `https://<cloudfront_domain>/` を開き、Basic 認証のあとに画面が出ること（API はまだ無いので、データの読み込みはエラーになる）。ドメインは `terraform output -raw cloudfront_domain` で分かる
+   - ECR にイメージがあること。`latest` とコミットの SHA の 2 つのタグが出る
+
+     ```bash
+     aws ecr describe-images --repository-name insta-curator-backend --query 'imageDetails[].imageTags' --output text
+     ```
+
+### やり直すとき
+
+`main` のコードのまま、もう一度デプロイする。
+
+```bash
+gh workflow run deploy.yml --ref main
+```
 
 ## 注意
 
