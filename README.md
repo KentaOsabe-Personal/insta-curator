@@ -8,7 +8,10 @@ Instagram で自分が選んだアカウントの投稿だけを集めて、一�
 | backend  | Python 3.14 / Django 6 + DRF              | 127.0.0.1:8080   |
 | db       | MySQL 8.4                                 | 127.0.0.1:3308   |
 
-認証なしのローカル専用ツールです。ポートは `127.0.0.1` にだけ公開しています。外部に公開しないでください。
+使い方は 2 つあります。
+
+- **AWS**（ふだん使うもの）：使うときだけ起動し、iPhone からも PC からも開けます。CloudFront の Basic 認証を付けて、インターネットに公開しています（[ADR 0002](docs/adr/0002-publish-on-aws-with-basic-auth.md)）。**データは AWS のものだけを正とします**。下の「[AWS で使う](#aws-で使う)」
+- **ローカルの compose**（開発用）：データは AWS とは別の、開発用のものです。認証がないので、ポートは `127.0.0.1` にだけ公開しています。外部に公開しないでください。
 
 ## できること（スモールスタート版）
 
@@ -47,7 +50,7 @@ Instagram で自分が選んだアカウントの投稿だけを集めて、一�
   - 保存一覧では、メモ（200 文字まで）の編集、状態の切り替え、解除（いつも確認します）ができます
   - アカウントを削除したり、どのタブからも外したりしても、保存は残ります（「取得対象から外れた投稿」と表示します）。登録し直して同じ投稿を取得すると、保存がその投稿に結び付き直ります
 
-## 起動
+## ローカルで起動（開発用）
 
 ```bash
 cp .env.example .env
@@ -59,7 +62,7 @@ docker compose up --build
 
 ### スマホから使う（ngrok）
 
-ngrok の開発用ドメイン経由で、スマホから HTTPS でアクセスできます。
+ngrok の開発用ドメイン経由で、スマホから HTTPS でアクセスできます。見えるのはローカルの開発用のデータです（ふだんスマホから使うのは AWS のほうです）。
 
 1. `.env` に `NGROK_AUTHTOKEN` と `NGROK_DOMAIN`（スキームなしのホスト名）を設定する
 2. `docker compose --profile mobile up -d` で起動し、スマホで `https://${NGROK_DOMAIN}` を開く
@@ -67,6 +70,122 @@ ngrok の開発用ドメイン経由で、スマホから HTTPS でアクセス�
 **認証なしで公開されます。** URL を知っている人は誰でも操作できるため、URL を共有せず、使い終わったら `docker compose stop ngrok` でトンネルを止めてください。`--profile mobile` を付けないときは、ngrok は起動しません。同じドメインは同時に1つのトンネルでしか使えないため、ほかのアプリで同じドメインを使うときは、先にこちらを止めてください。
 
 `IG_USER_ID` と `IG_ACCESS_TOKEN` が空のときは **デモモード**（ダミー投稿）で動きます。`missing` で始まるユーザー名を確認すると、「見つからない」エラーの表示を確認できます。
+
+## AWS で使う
+
+外出先の iPhone から、Mac がスリープしていても使えるように、AWS で **使うときだけ** 動かします。使い終わったら自分で止めます。家でも AWS を使います。計画と決めたことは [docs/plan/aws-on-demand.md](docs/plan/aws-on-demand.md)、作り方と細かい手順は [infra/app/README.md](infra/app/README.md) にあります。
+
+### 構成
+
+```text
+iPhone / PC（ブラウザ）
+  └→ CloudFront（xxxx.cloudfront.net）＋ CloudFront Functions（Basic 認証）
+       ├→ S3（ビルドしたフロント）                       … 常設
+       └→ /api/* → ALB → ECS Fargate（バックエンド 1 タスク） … 使うときだけ
+                            ├→ Aurora Serverless v2（使わないと 0 ACU で止まる） … 常設
+                            ├→ S3（保存画像）                                     … 常設
+                            └→ インターネット（Graph API、Anthropic、Instagram CDN）
+```
+
+- インフラは Terraform で作ります。`infra/bootstrap`（state のバケットと GitHub Actions のロール。一度だけ手で `apply`）と `infra/app`（それ以外）の 2 つです。
+- 起動すると ALB、ECS のサービス、CloudFront の `/api/*` を作り、停止すると消します（`infra/app` の変数 `enabled`）。DB、保存画像、フロントは止めても残ります。
+- 止めている間に開くと、画面は出ますが、API が無いのでデータの読み込みがエラーになります。
+- 秘密情報（Instagram のトークン、Anthropic の API キー、DB のパスワード、`DJANGO_SECRET_KEY`）は SSM Parameter Store に、Basic 認証の ID とパスワードは CloudFront KeyValueStore に置きます。コードと Terraform の state には書きません。
+- 独自ドメインは取らず、CloudFront のドメイン（`xxxx.cloudfront.net`）で開きます。ドメインは `infra/app` で `terraform output -raw cloudfront_domain` を実行すると分かります。リポジトリが public なので、Issue や PR には貼りません。
+
+最初に AWS に作る手順は、[infra/bootstrap/README.md](infra/bootstrap/README.md) → [infra/app/README.md](infra/app/README.md) の「最初の apply」の順です。
+
+### 起動と停止
+
+ふだんは **iPhone の「ショートカット」アプリ**の `insta-curator` から、「起動」「停止」「状態」を選びます。ショートカットは GitHub Actions のワークフロー（`.github/workflows/toggle-app.yml`）を動かし、ワークフローが `terraform apply` します。起動のときは、その前に DB の `migrate` も実行します。
+
+| 操作 | かかる時間 | 終わったことの見分け方 |
+|---|---|---|
+| 起動 | 15〜20 分 | 「状態」で開く Actions の一覧の一番上が「起動」で、緑のチェックが付く |
+| 停止 | 5〜10 分 | 一覧の一番上が「停止」で、緑のチェックが付く |
+
+使い始める少し前に起動しておきます。**止め忘れると 1 日 約 $3.8 かかります**。自動では止まりません（下の「費用の目安」の通知で気づけます）。
+
+PC からは `gh` で同じワークフローを動かせます。どちらも入力はいらず、何も出なければ始まっています。
+
+```bash
+gh workflow run toggle-app.yml --ref main -f enabled=true
+```
+
+```bash
+gh workflow run toggle-app.yml --ref main -f enabled=false
+```
+
+終わるのを待つときは、数秒おいてから次を実行します。最後に `completed with 'success'` と出れば終わっています。
+
+```bash
+gh run watch "$(gh run list --workflow toggle-app.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+```
+
+- ショートカットの入れ方は [infra/app/README.md](infra/app/README.md) の「起動と停止（iOS から）」、失敗したときの直し方は「起動と停止（Actions から）」の「失敗したとき」にあります。
+- Actions のログは誰でも読めるので、ワークフローは `terraform` の出力を捨て、結果の 1 行だけを出します。
+- Actions が使えないときは、PC から `terraform apply -var enabled=true`（停止は `false`）でも起動・停止できます（「起動と停止（PC から）」）。
+
+### デプロイ
+
+**`main` にマージすると、自動で AWS にデプロイされます**（`.github/workflows/deploy.yml`）。
+
+- バックエンドのイメージを ECR に push し、フロントのビルドを S3 に置いて CloudFront のキャッシュを消します。
+- 起動中なら、ECS のタスクを新しいイメージのものに入れ替えます。止めているときは、次に起動したときに新しいイメージを使います。
+- DB の `migrate` は、デプロイでは実行しません。次の起動のときに実行します。起動中にモデルを変える PR をマージしたら、一度止めて起動し直します。
+
+`main` のまま、もう一度デプロイするとき（入力はいらず、何も出なければ始まっている）：
+
+```bash
+gh workflow run deploy.yml --ref main
+```
+
+`infra/` を変える PR は、マージしたらすぐ手元で `apply` します。Actions のロールは常設のリソースを変えられないので、`main` と AWS がずれていると、起動・停止のワークフローが差分を見つけて止まります（停止もできなくなります）。
+
+### トークンとキーの更新
+
+| 値 | 期限 | 更新のしかた |
+|---|---|---|
+| Instagram の長期トークン（`IG_ACCESS_TOKEN`） | 約 60 日。期限まで 7 日以内になると、画面の上に警告が出る | 下の手順で SSM に入れる |
+| Anthropic の API キー（`ANTHROPIC_API_KEY`） | キーを作ったときに決めたもの | 下の手順で SSM に入れる |
+| iPhone のショートカットの GitHub のトークン | 90 日。近づくと GitHub からメールが来る | GitHub で「Regenerate token」を押して、ショートカットに貼り直す（[infra/app/README.md](infra/app/README.md) の「トークンを更新する」） |
+| Basic 認証の ID とパスワード | なし | 漏れたかもしれないときに、KeyValueStore の値を入れ直す（[infra/app/README.md](infra/app/README.md) の「最初の apply」の手順 3） |
+
+Instagram のトークンと Anthropic のキーは、ローカルの `.env` と同じ値を使います。新しい値を `.env` に書いてから、次のコマンドで SSM に入れます。リポジトリのルートで実行し、入力はいらず、値は画面に出しません。`IG_ACCESS_TOKEN: 入れた` と出れば成功です（Anthropic のキーのときは、1 行目を `name=ANTHROPIC_API_KEY` にします）。
+
+```bash
+name=IG_ACCESS_TOKEN
+value="$(grep -E "^${name}=" .env | tail -n 1 | cut -d= -f2-)"
+aws ssm put-parameter --name "/insta-curator/${name}" --type SecureString --overwrite --value "$value" > /dev/null && echo "${name}: 入れた"
+unset value
+```
+
+新しい値は、次に起動したときから使います。起動中にすぐ使わせたいときは、タスクを入れ替えます。入力はいらず、`ACTIVE` と出れば入れ替えが始まっています（数分で新しいタスクに替わります）。
+
+```bash
+aws ecs update-service --cluster insta-curator --service insta-curator-backend --force-new-deployment --query service.status --output text
+```
+
+`aws` のコマンドは、AWS CLI にサインインしたプロファイルで実行します（[infra/bootstrap/README.md](infra/bootstrap/README.md) の「前提」。たとえば `export AWS_PROFILE=insta-curator`）。
+
+### 費用の目安
+
+東京リージョン、1 ドル 150 円での概算です。Aurora 以外の単価は確かめていない概算なので、実際の額は AWS の Billing で見てください。
+
+| | 費用 |
+|---|---|
+| 止めている間（Aurora のストレージ、S3、ECR、ログなど） | 月 約 $1 |
+| 起動している間（ALB、Fargate、Aurora のコンピュート） | 1 時間 約 $0.16（約 25 円） |
+
+| 月の利用時間 | 月額 |
+|---|---|
+| 20 時間 | 約 $4（約 650 円） |
+| 60 時間 | 約 $10.5（約 1,600 円） |
+| 120 時間 | 約 $20（約 3,000 円） |
+
+- 止め忘れると、1 日 約 $3.8、1 か月 約 $115 かかります。
+- AWS Budgets で、月 $13（約 2,000 円）を超えそうになるとメールで知らせます（実際の額が 80%、見込みが 100% を超えたとき）。クレジットを引く前の額で見るので、クレジットで相殺されていても通知が来ます。
+- Anthropic API の費用は別です（1 投稿あたり 約 $0.0004）。GitHub Actions は、リポジトリが public なので無料です。
 
 ## Instagram API の準備（実データを取る場合）
 
@@ -94,6 +213,7 @@ IG_ACCESS_TOKEN=EAAG...
 - API には呼び出し上限があります。起動時の自動取得は間隔制限でスキップされます。
 - 2026年9月以降、ダウンロード設定や著作権チェックの影響で `media_url`（画像）が返らない投稿があります。その場合はプレースホルダーを表示し、「Instagram で見る」リンクから元の投稿を開けます。
 - 長期トークンの有効期限は約60日です。期限まで7日以内になるか、期限が切れると、画面上部にトークンの更新を促す警告が出ます（起動時に `debug_token` で確認します）。
+- AWS では、`.env` ではなく SSM Parameter Store の値を使います。`.env` を書き換えたあと、「[トークンとキーの更新](#トークンとキーの更新)」の手順で SSM にも入れてください。
 
 ## Anthropic API の準備（場所を抽出する場合）
 
@@ -110,10 +230,13 @@ ANTHROPIC_API_KEY=sk-ant-...
 - 費用の上限はアプリでは設けません。Claude Console のワークスペースの利用上限（spend limit）を、必ず設定してください。特に、下の `--all` でのやり直しは、抽出したすべての投稿の分の費用がかかります。
 - 抽出は投稿ごとに一度だけなので、キーを設定する前にデモモードで抽出した投稿は、ダミーの場所のまま残ります。下の「抽出のやり直し」で、本物の抽出にやり直せます。
 - API のエラーやタイムアウトで抽出できなかった投稿は未抽出に戻り、次の取得のあとにやり直します。
+- AWS では、`.env` ではなく SSM Parameter Store の値を使います。「[トークンとキーの更新](#トークンとキーの更新)」の手順で入れてください。
 
 ### 抽出のやり直し
 
 抽出の項目やプロンプトを変えたとき、またはデモモードのあとでキーを設定したときは、management command で抽出をやり直します（画面には再抽出のボタンはありません）。対象の抽出結果を消してから、同期で抽出し直し、作り直した件数と失敗した件数を表示します。
+
+ここに書いたコマンドは、ローカルの compose のデータに対して実行するものです（AWS のデータには効きません）。
 
 キーを設定したあと、デモモードのダミーの結果をやり直す手順:
 
@@ -190,7 +313,7 @@ docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 
 - `backend/instagram/gateway.py`: Graph API との境界。アクセストークンや httpx の例外を外に出しません。トークン未設定時は `FakeGateway` を使います。
 - `backend/instagram/services.py`: 取得のユースケース（`media_id` で upsert、間隔制限によるスキップ、保存の結び付け直し）
-- `backend/instagram/saved_posts.py` / `image_downloader.py`: 保存のユースケースと、保存した投稿の画像のダウンロード（Docker では名前付きボリューム `saved_images` に置きます）
+- `backend/instagram/saved_posts.py` / `image_downloader.py`: 保存のユースケースと、保存した投稿の画像のダウンロード（Django の Storage API で読み書きします。ローカルの Docker では名前付きボリューム `saved_images`、AWS では S3 のバケットに置きます）
 - `backend/instagram/extraction.py`: LLM との境界。キャプションとユーザー名だけを受け取り、場所の一覧か refusal を返します。`ClaudeExtractor` は structured outputs で応答を JSON に縛り、API キーや SDK の例外を外に出しません。キーがないときは `FakeExtractor`（デモモード）を使います
 - `backend/instagram/caption_extractions.py`: 抽出のユースケース（`media_id` ごとの確保による二重実行の防止、10 分を過ぎた抽出中の拾い直し、一時的な失敗を未抽出に戻す、やり直し）
 - `backend/instagram/management/commands/reextract_captions.py`: 抽出をやり直す management command
