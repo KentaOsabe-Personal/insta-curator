@@ -5,8 +5,8 @@ Instagram で自分が選んだアカウントの投稿だけを集めて見る�
 ## 作業ルール
 
 - ユーザーへの回答・質問・進捗報告はすべて日本語で書く（コード、コマンド、識別子はそのまま）
-- ブランチは `develop` から切り、PR も `develop` 宛てに出す。`main` へ直接コミットしない
-- スペックの実装でまとめ用ブランチ（integration branch）を作るときも、`develop` を起点にする
+- ブランチは `main` から切り、PR も `main` 宛てに出す。`main` へ直接コミットしない
+- `main` へのマージは、そのまま AWS へのデプロイになる（`.github/workflows/deploy.yml`）
 - 仕様、チケット、ADR、用語集、コミットメッセージ、PR 本文は日本語で書く
 - `.env` はコミットしない。秘密情報は `.env.example` にダミー値だけを書く
 - ローカルの compose には認証がないので、ポートは `127.0.0.1` にだけ公開する設定を変えない（AWS の上での公開は `docs/adr/0002-publish-on-aws-with-basic-auth.md` を参照）
