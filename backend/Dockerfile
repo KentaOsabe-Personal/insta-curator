@@ -30,6 +30,11 @@ FROM base AS prod
 
 ENV DJANGO_DEBUG=false
 
+# Aurora は TLS の接続しか受けないので、RDS の CA の証明書を入れ、DB の接続で使う（config/settings.py）。
+# URL から ADD したファイルは 600 になり、app のユーザーで読めないので 644 にする。
+ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
+ENV MYSQL_SSL_CA=/etc/ssl/certs/rds-global-bundle.pem
+
 COPY . .
 
 # gunicorn は control server のソケットをホームディレクトリに作るので、ホームを作る。

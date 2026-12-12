@@ -295,6 +295,7 @@ gh workflow run deploy.yml --ref main
 ## 注意
 
 - **Aurora と保存画像のバケットは消せない設定**（`deletion_protection` と `prevent_destroy`）。AWS のデータだけを正とするため。消すときは、その設定を外してから。Aurora を消すと、最後のスナップショット（`insta-curator-final`）が残る。
+- **Aurora は TLS の接続しか受けない**（`require_secure_transport` が ON）。バックエンドの本番用イメージは、RDS の CA の証明書で Aurora の証明書を確かめてつなぐ（`backend/Dockerfile` の `MYSQL_SSL_CA`）。ログに `Connections using insecure transport are prohibited` と出たら、ECR のイメージが古い。
 - **Aurora のバージョンはコードで上げる**。インスタンスの自動のマイナーバージョンアップは切ってある（自動で上がると `engine_version` とずれて、plan に差分が出るため）。
 - **Basic 認証の値を入れる前は、だれも通らない**（401）。キーが無いときは通さない作りにしてある。
 - **予算はクレジットを引く前の額で見る**。無料プランのクレジットで費用が相殺されても、止め忘れに気づけるようにするため。

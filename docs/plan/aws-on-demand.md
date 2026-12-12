@@ -71,6 +71,7 @@
 | タイムアウト | CloudFront のオリジンの応答タイムアウトを **120 秒**（申請なしの上限）、ALB のアイドルタイムアウトを **180 秒**（短いと ALB が先に切る）、gunicorn の keep-alive を **190 秒**（ALB より短いと、ALB が使い回そうとした接続を先に閉じて、ときどき 502 になる） |
 | 起動の `apply` が終わるとき | ECS のタスクが ALB のヘルスチェックに通るまで待つ（`wait_for_steady_state`）。終われば API が使える |
 | Actions の権限（ステップ 5 で足したもの） | 常設の新しいリソースの読み取り、デプロイでのサービスの入れ替え（`ecs:UpdateService`）、起動・停止で使うときだけのリソースを作って消す権限（`toggle-app`）。**ディストリビューションの更新（`cloudfront:UpdateDistribution`）だけは、常設のリソースの設定を書き換える例外**として付ける。`/api/*` を付け外しするのに要るため。IAM は、常設の 2 つのロールをタスクに渡す `iam:PassRole` だけ |
+| Aurora への接続 | **TLS でつなぎ、証明書とホスト名を確かめる**（`VERIFY_IDENTITY`）。Aurora MySQL 8.4 は既定で TLS の接続しか受けない（`require_secure_transport` が ON）。最初の `migrate` がこれで失敗した。本番用イメージに RDS の CA の証明書を入れ、`MYSQL_SSL_CA` を指定したときだけ TLS にする。ローカルの compose とテストは今のまま。パラメータグループで TLS を切る案は、VPC の中でも暗号化しておきたいので取らない |
 | フロントのバケットポリシー | data の `aws_iam_policy_document` をやめ、`jsonencode` で書く。data のままだと、ディストリビューションに変更がある `apply`（起動と停止のたび）でポリシーの書き換えが plan に出て、Actions のロールに無い権限が要るため |
 
 ## 設計
