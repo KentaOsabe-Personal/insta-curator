@@ -494,7 +494,8 @@ export default function App() {
           />
         ) : (
           <>
-            <div className="space-y-3 md:sticky md:top-15 md:self-start">
+            {/* PC ではサイドバーを画面の高さに収め、投稿とは別にスクロールできるようにする（下端に 1rem の余白）。 */}
+            <div className="space-y-3 md:sticky md:top-15 md:max-h-[calc(100dvh-4.75rem)] md:self-start md:overflow-y-auto">
               {fetchStatus}
               {selectedTab && (
                 <AccountsPanel
