@@ -270,7 +270,7 @@ aws ecs describe-services --cluster insta-curator --services insta-curator-backe
    gh secret set CLOUDFRONT_DISTRIBUTION_ID --body "$(terraform output -raw cloudfront_distribution_id)"
    ```
 
-3. `develop` を `main` にマージする。ワークフローの結果は、Actions のタブか次のコマンドで見る（どちらのジョブも ✓ になれば成功）
+3. PR を `main` にマージする。ワークフローの結果は、Actions のタブか次のコマンドで見る（どちらのジョブも ✓ になれば成功）
 
    ```bash
    gh run watch "$(gh run list --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
