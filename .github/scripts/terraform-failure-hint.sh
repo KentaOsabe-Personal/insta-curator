@@ -14,7 +14,9 @@ if [ -n "$addresses" ]; then
   printf '%s\n' "$addresses" | sed 's/^/  /'
 fi
 
-actions="$(grep -o 'not authorized to perform: [A-Za-z0-9:*-]*' "$log" | sed 's/^not authorized to perform: //' | sort -u)"
+# terraform はエラーの本文を 78 桁で折り返すので、行をつないでから探す（「perform:」と権限の名前が別の行になることがある）
+actions="$(tr '\n' ' ' < "$log" | grep -o 'not authorized to perform:[[:space:]]*[A-Za-z0-9:*-]*' \
+  | sed 's/^not authorized to perform:[[:space:]]*//' | sort -u)"
 if [ -n "$actions" ]; then
   echo "足りない権限（infra/bootstrap/github_oidc.tf に足して、手元で apply する）："
   printf '%s\n' "$actions" | sed 's/^/  /'

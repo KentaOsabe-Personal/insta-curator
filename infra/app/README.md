@@ -197,7 +197,7 @@ gh workflow run toggle-app.yml --ref main -f enabled=false
 
 ### 失敗したとき
 
-- **`常設のリソースに差分がある`**：出たアドレスのリソースを、`main` のコードで手元から `apply` する（`-var enabled` は今の状態に合わせる）。そのあと、ワークフローをやり直す。
+- **`常設のリソースに差分がある`**：出たアドレスのリソースを、`main` のコードで手元から `apply` する（`-var enabled` は今の状態に合わせる）。そのあと、ワークフローをやり直す。**停止もこれで止まる**ので、外出先からは止められず、Mac に戻るまで 1 日 約 $3.8 かかり続ける。`infra/` を変える PR を `main` にマージしたら、すぐ手元で `apply` する。
 - **`足りない権限`**：出た権限を `infra/bootstrap/github_oidc.tf` に足して、`infra/bootstrap` で `apply` する。
 - **`state がロックされている`**：手元やほかの実行の `apply` が終わるのを待つ。終わっているのに残っているとき（実行を途中で止めたときなど）は、手元で `terraform plan -var enabled=false` を実行すると、エラーにロックの ID（`ID:` の行）が出る。その ID で外す
 
