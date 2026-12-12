@@ -34,7 +34,8 @@ resource "aws_lb" "main" {
   subnets            = aws_subnet.public[*].id
   security_groups    = [aws_security_group.alb.id]
 
-  # CloudFront のオリジンの応答タイムアウト（cloudfront.tf の 120 秒）より長くする。短いと ALB が先に切る
+  # CloudFront のオリジンの応答タイムアウト（cloudfront.tf の 120 秒）より長くする。短いと ALB が先に切る。
+  # gunicorn の keep-alive（backend/Dockerfile）は、これより長くしてある
   idle_timeout               = 180
   drop_invalid_header_fields = true
 }

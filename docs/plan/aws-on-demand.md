@@ -68,7 +68,7 @@
 | CloudFront から ALB へ | **HTTP**。ドメインを取らないので、ALB に合う証明書が無い。CloudFront は POST などでは `Authorization` ヘッダーをオリジンに渡すので、**Basic 認証の関数で、確かめたあとに `Authorization` を消す** |
 | 秘密のヘッダー | `X-Origin-Verify`。値は **起動のたびに Terraform が作り直す**（`random_password`）。CloudFront のオリジンとリスナールールに書くので state に残り、HTTP では平文で流れる。SG で CloudFront からしか受けないうえでの 2 つ目の守りなので、これで足りるとする |
 | `/api/*` に渡すもの | マネージドポリシーの **CachingDisabled** と **AllViewer**（Host、Range、Cookie、クエリ文字列をすべて渡す）。Host は `xxxx.cloudfront.net` のまま届くので、`DJANGO_ALLOWED_HOSTS` はそれだけにする。HTTP で来た `/api/*` はリダイレクトせずに断る（`https-only`） |
-| タイムアウト | CloudFront のオリジンの応答タイムアウトを **120 秒**（申請なしの上限）、ALB のアイドルタイムアウトを **180 秒**（短いと ALB が先に切る） |
+| タイムアウト | CloudFront のオリジンの応答タイムアウトを **120 秒**（申請なしの上限）、ALB のアイドルタイムアウトを **180 秒**（短いと ALB が先に切る）、gunicorn の keep-alive を **190 秒**（ALB より短いと、ALB が使い回そうとした接続を先に閉じて、ときどき 502 になる） |
 | 起動の `apply` が終わるとき | ECS のタスクが ALB のヘルスチェックに通るまで待つ（`wait_for_steady_state`）。終われば API が使える |
 | Actions の権限（ステップ 5 で足したもの） | 常設の新しいリソースの読み取り、デプロイでのサービスの入れ替え（`ecs:UpdateService`）、起動・停止で使うときだけのリソースを作って消す権限（`toggle-app`）。**ディストリビューションの更新（`cloudfront:UpdateDistribution`）だけは、常設のリソースの設定を書き換える例外**として付ける。`/api/*` を付け外しするのに要るため。IAM は、常設の 2 つのロールをタスクに渡す `iam:PassRole` だけ |
 | フロントのバケットポリシー | data の `aws_iam_policy_document` をやめ、`jsonencode` で書く。data のままだと、ディストリビューションに変更がある `apply`（起動と停止のたび）でポリシーの書き換えが plan に出て、Actions のロールに無い権限が要るため |

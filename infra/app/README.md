@@ -138,6 +138,10 @@ terraform plan -var enabled=false
 
    ```bash
    cd ../bootstrap
+   terraform init -backend-config=backend.hcl
+   ```
+
+   ```bash
    terraform apply
    ```
 
