@@ -1,0 +1,193 @@
+# GitHub Actions が OIDC で AWS のロールを引き受けるための設定。アクセスキーは置かない。
+#
+# GitHub は信頼できるルート CA で検証される IdP なので、thumbprint_list は付けない
+# （付けても検証に使われない。AWS provider の aws_iam_openid_connect_provider の説明）。
+resource "aws_iam_openid_connect_provider" "github" {
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
+}
+
+locals {
+  # 2026-07-15 より後に作ったリポジトリの sub は、owner と repo の ID を含む不変の形式になる。
+  # 例：repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/main
+  # 確かめ方：gh api repos/<owner>/<name>/actions/oidc/customization/sub（sub_claim_prefix）
+  github_owner = split("/", var.github_repository)[0]
+  github_repo  = split("/", var.github_repository)[1]
+  github_sub   = "repo:${local.github_owner}@${var.github_owner_id}/${local.github_repo}@${var.github_repository_id}:ref:refs/heads/${var.github_branch}"
+}
+
+data "aws_iam_policy_document" "github_actions_trust" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    # main ブランチからの実行だけ。fork からの PR や、ほかのブランチでは AWS に入れない。
+    # ジョブに environment: を付けると sub が repo:...:environment:<name> に変わって合わなくなるので、
+    # ワークフローでは environment を使わない。
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:sub"
+      values   = [local.github_sub]
+    }
+  }
+}
+
+# IAM の description には日本語を使えない（ASCII と Latin-1 だけ）
+resource "aws_iam_role" "github_actions" {
+  name                 = "insta-curator-github-actions"
+  description          = "Used by GitHub Actions on main for terraform apply and deploys"
+  assume_role_policy   = data.aws_iam_policy_document.github_actions_trust.json
+  max_session_duration = 3600
+}
+
+# state の読み書き。ステップ 3〜6 でリソースが増えるたびに、必要な権限をこのファイルに足す。
+# bootstrap の state（このロール自身の定義）には触らせない。
+data "aws_iam_policy_document" "github_actions_tfstate" {
+  # 一覧で見えるのはキーの名前だけ。init がワークスペースを探すときの接頭辞に左右されないよう、条件は付けない
+  statement {
+    sid       = "ListStateBucket"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.tfstate.arn]
+  }
+
+  # DeleteObject は use_lockfile のロックファイル（<key>.tflock）を消すのに要る
+  statement {
+    sid = "ReadWriteAppState"
+    actions = [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject",
+    ]
+    resources = ["${aws_s3_bucket.tfstate.arn}/${var.app_state_key_prefix}*"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_actions_tfstate" {
+  name   = "terraform-state"
+  role   = aws_iam_role.github_actions.id
+  policy = data.aws_iam_policy_document.github_actions_tfstate.json
+}
+
+# infra/app の常設のリソース（ステップ 3）を読む権限。起動・停止の apply は state にあるリソースを
+# すべて読み直すので要る。常設のリソースの設定を変えるのは手元からの apply だけなので、設定の書き込みは付けない。
+# Describe と List の多くはリソースを絞れないので "*" にする。
+data "aws_iam_policy_document" "github_actions_read_app" {
+  statement {
+    sid = "ReadAppResources"
+    actions = [
+      "ec2:Describe*",
+      "rds:Describe*",
+      "rds:ListTagsForResource",
+      "cloudfront:Describe*",
+      "cloudfront:Get*",
+      "cloudfront:List*",
+      "ecr:DescribeRepositories",
+      "ecr:GetLifecyclePolicy",
+      "ecr:GetRepositoryPolicy",
+      "ecr:ListTagsForResource",
+      "logs:DescribeLogGroups",
+      "logs:ListTagsForResource",
+      "logs:ListTagsLogGroup",
+      "ssm:DescribeParameters",
+      "budgets:ViewBudget",
+      "budgets:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
+  # バケットの設定だけを読む（オブジェクトは読まない）。state のバケットは名前が違うので含まれない
+  statement {
+    sid = "ReadAppBuckets"
+    # ListBucket は、provider がバケットを読み直すときの HeadBucket に要る
+    actions = [
+      "s3:ListBucket",
+      "s3:GetBucket*",
+      "s3:GetAccelerateConfiguration",
+      "s3:GetEncryptionConfiguration",
+      "s3:GetLifecycleConfiguration",
+      "s3:GetReplicationConfiguration",
+    ]
+    resources = [
+      "arn:aws:s3:::${var.app_name}-frontend-*",
+      "arn:aws:s3:::${var.app_name}-saved-images-*",
+    ]
+  }
+
+  # SSM のパラメータの設定を読む。値は write-only で書くので Terraform は使わないが、
+  # 読み直しで GetParameter を呼ぶ
+  statement {
+    sid = "ReadAppParameters"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+      "ssm:ListTagsForResource",
+    ]
+    resources = ["arn:aws:ssm:${var.region}:*:parameter/${var.app_name}/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_actions_read_app" {
+  name   = "read-app-resources"
+  role   = aws_iam_role.github_actions.id
+  policy = data.aws_iam_policy_document.github_actions_read_app.json
+}
+
+# デプロイ（ステップ 4）で中身を書き込む権限。イメージの push、フロントのビルドの同期、
+# CloudFront のキャッシュの消去だけで、リソースの設定は変えられない（設定を変えるのは手元からの apply だけ）。
+data "aws_iam_policy_document" "github_actions_deploy" {
+  # ECR へのログイン。リソースを絞れない
+  statement {
+    sid       = "EcrLogin"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "PushBackendImage"
+    actions = [
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:BatchGetImage",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:InitiateLayerUpload",
+      "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload",
+      "ecr:PutImage",
+    ]
+    resources = ["arn:aws:ecr:${var.region}:*:repository/${var.app_name}-backend"]
+  }
+
+  # フロントのバケットのオブジェクトだけ。保存画像のバケット（-saved-images-）には触れない。
+  # 一覧（ListBucket）は read-app-resources にある
+  statement {
+    sid = "SyncFrontend"
+    actions = [
+      "s3:PutObject",
+      "s3:DeleteObject",
+    ]
+    resources = ["arn:aws:s3:::${var.app_name}-frontend-*/*"]
+  }
+
+  # ディストリビューションの ID はランダムで、bootstrap からは分からないので、ID は絞らない
+  statement {
+    sid       = "InvalidateCloudFront"
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = ["arn:aws:cloudfront::*:distribution/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_actions_deploy" {
+  name   = "deploy"
+  role   = aws_iam_role.github_actions.id
+  policy = data.aws_iam_policy_document.github_actions_deploy.json
+}

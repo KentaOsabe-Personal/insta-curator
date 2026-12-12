@@ -83,3 +83,25 @@ jobs:
         run: npm test
       - name: Lint, format check, typecheck
         run: npm run check
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - name: Format check
+        run: terraform fmt -check -recursive
+      # AWS には入らない（backend を初期化しない）。plan は public の PR に出さない
+      - name: Validate
+        run: |
+          for dir in */; do
+            echo "::group::${dir}"
+            terraform -chdir="${dir}" init -backend=false -input=false -no-color
+            terraform -chdir="${dir}" validate -no-color
+            echo "::endgroup::"
+          done

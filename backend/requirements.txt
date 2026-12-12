@@ -6,3 +6,7 @@ httpx2==2.18.0
 pydantic==2.14.4
 httpx==0.28.1
 mysqlclient==2.2.7
+gunicorn==27.0.1
+# 保存した画像を AWS では S3 に置く（SAVED_IMAGES_BUCKET を指定したとき）。
+django-storages[s3]==1.14.6
+boto3==1.44.23

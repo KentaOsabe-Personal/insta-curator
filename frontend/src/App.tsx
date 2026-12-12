@@ -397,6 +397,10 @@ export default function App() {
     await deleteTab(tab.id)
     const remaining = await listTabs()
     setTabs(remaining)
+    // メニューからは表示中でないタブも削除できる。表示中のタブを消したときだけ、先頭のタブへ移る。
+    if (selectedTabRef.current !== tab.id) {
+      return
+    }
     const next = remaining[0]
     if (next) {
       selectTab(next.id)
@@ -429,7 +433,7 @@ export default function App() {
   )
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen pb-[calc(3rem+env(safe-area-inset-bottom))] md:pb-0">
       <header className="border-b border-line bg-panel">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div>
@@ -452,8 +456,15 @@ export default function App() {
         tabs={tabs}
         selectedTabId={selectedTabId}
         savedOpen={savedOpen}
-        onSelect={selectTab}
-        onOpenSaved={() => setSavedOpen(true)}
+        // 下までスクロールしてから切り替えても、新しい一覧は先頭から見せる。
+        onSelect={(tabId) => {
+          selectTab(tabId)
+          window.scrollTo({ top: 0 })
+        }}
+        onOpenSaved={() => {
+          setSavedOpen(true)
+          window.scrollTo({ top: 0 })
+        }}
         onCreate={handleCreateTab}
         onRename={handleRenameTab}
         onDelete={handleDeleteTab}
@@ -483,7 +494,7 @@ export default function App() {
           />
         ) : (
           <>
-            <div className="space-y-3 md:sticky md:top-4 md:self-start">
+            <div className="space-y-3 md:sticky md:top-15 md:self-start">
               {fetchStatus}
               {selectedTab && (
                 <AccountsPanel

@@ -15,6 +15,9 @@
 }
 
 body {
+  /* viewport-fit=cover で画面の端まで使うため、iPhone を横にしたときにノッチの下へ文字が入らないようにする。 */
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
   background-color: var(--color-surface);
   color: var(--color-ink);
   font-family:
@@ -23,6 +26,19 @@ body {
     'Hiragino Sans',
     'Noto Sans JP',
     sans-serif;
+}
+
+/*
+ * iOS Safari は 16px 未満の入力欄にフォーカスすると画面を自動で拡大し、検索ボタンなどが隠れる。
+ * タッチ端末では入力欄の文字を 16px にして拡大させない。
+ * Tailwind のユーティリティ（text-sm）はレイヤーの中にあるので、レイヤーの外に書いたこの指定が勝つ。
+ */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

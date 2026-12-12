@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
+from django.conf import settings
 from django.test import override_settings
 from rest_framework.test import APITestCase
 
@@ -38,7 +39,15 @@ class SavedApiTestCase(APITestCase):
     def setUp(self):
         self.images_dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.images_dir, ignore_errors=True)
-        settings_override = override_settings(SAVED_IMAGES_DIR=self.images_dir)
+        settings_override = override_settings(
+            STORAGES={
+                **settings.STORAGES,
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": self.images_dir, "allow_overwrite": True},
+                },
+            }
+        )
         settings_override.enable()
         self.addCleanup(settings_override.disable)
         self.downloader = _FakeDownloader()
@@ -73,6 +82,10 @@ class SavedApiTestCase(APITestCase):
         response = self.client.get("/api/saved", params)
         self.assertEqual(response.status_code, 200)
         return response.data
+
+    def _stored_files(self) -> list[Path]:
+        """保存先に残っている画像のファイル（空のディレクトリは数えない）。"""
+        return [path for path in self.images_dir.rglob("*") if path.is_file()]
 
     def _feed_saved_marks(self) -> dict[str, dict | None]:
         response = self.client.get("/api/posts")
@@ -462,8 +475,8 @@ class SavedImageTests(SavedApiTestCase):
         saved_id = self._save(self.carousel).data["id"]
         url = f"/api/saved/{saved_id}/images/cover"
         self.assertEqual(self._image(url)[0], 200)
-        self.assertNotEqual(list(self.images_dir.iterdir()), [])
+        self.assertNotEqual(self._stored_files(), [])
 
         self.assertEqual(self.client.delete(f"/api/saved/{saved_id}").status_code, 204)
         self.assertEqual(self._image(url)[0], 404)
-        self.assertEqual(list(self.images_dir.iterdir()), [])
+        self.assertEqual(self._stored_files(), [])
