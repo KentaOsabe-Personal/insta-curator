@@ -88,7 +88,7 @@ resource "aws_vpc_endpoint" "s3" {
 }
 
 # ECS のタスクのセキュリティグループ。Aurora が参照するので常設にする。
-# ALB からの受信のルールは、ALB と一緒に使うときだけ作る（ステップ 5）。
+# ALB からの受信のルールは ecs.tf（ALB のセキュリティグループと一緒に常設）。
 resource "aws_security_group" "task" {
   name        = "${var.name}-task"
   description = "ECS tasks of the backend"

@@ -1,4 +1,4 @@
-# 秘密情報は SSM Parameter Store に置き、ECS のタスク定義から環境変数として渡す（ステップ 5）。
+# 秘密情報は SSM Parameter Store に置き、ECS のタスク定義から環境変数として渡す（ecs.tf）。
 # パラメータの名前の末尾は、バックエンドが読む環境変数の名前に合わせる。
 #
 # どの値も value_wo（write-only）で書くので、Terraform の state には残らない。
