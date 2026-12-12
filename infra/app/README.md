@@ -130,7 +130,7 @@ terraform plan -var enabled=false
 
 ## 起動と停止（Actions から）
 
-`.github/workflows/toggle-app.yml` を `workflow_dispatch` で動かす。入力は `enabled`（`true` で起動、`false` で停止）。iOS のショートカット（ステップ 7）も、このワークフローを GitHub の API で呼ぶ。
+`.github/workflows/toggle-app.yml` を `workflow_dispatch` で動かす。入力は `enabled`（`true` で起動、`false` で停止）。iOS のショートカットも、このワークフローを GitHub の API で呼ぶ（下の「起動と停止（iOS から）」）。
 
 ワークフローがすること：
 
@@ -212,6 +212,116 @@ gh workflow run toggle-app.yml --ref main -f enabled=false
   ```
 
 - **`terraform apply が失敗した`**：作りかけのリソースが残っていることがある。もう一度同じ `enabled` で動かすか、手元で `apply` する。
+
+## 起動と停止（iOS から）
+
+iPhone の「ショートカット」アプリから、GitHub の API で `toggle-app.yml` を動かす。ショートカットは 1 つだけにして、メニューで「起動」「停止」「状態」を選ぶ。GitHub のトークンを 1 か所に置くだけで済み、更新するときに書き換えるのも 1 か所になる。
+
+| メニュー | 呼ぶ API | すること |
+|---|---|---|
+| 起動 | `POST /repos/KentaOsabe-Personal/insta-curator/actions/workflows/toggle-app.yml/dispatches` | `{"ref": "main", "inputs": {"enabled": "true"}}` を送る |
+| 停止 | 同上 | `{"ref": "main", "inputs": {"enabled": "false"}}` を送る |
+| 状態 | `GET /repos/KentaOsabe-Personal/insta-curator/actions/workflows/toggle-app.yml/runs?per_page=1` | 最後の実行の名前（起動か停止）と、進み具合を表示する |
+
+`enabled` は、PC からの `gh workflow run -f enabled=true` と同じく文字列で送る。
+
+### 前提
+
+**先に PC から、起動と停止を 1 回ずつ通しておく**（上の「起動と停止（Actions から）」）。ワークフローがまだ一度も動いていないと、ショートカットで失敗したときに、ショートカットとワークフローのどちらが悪いのか分からない。
+
+### トークンを作る（最初の一度だけ）
+
+このリポジトリの Actions だけを動かせる fine-grained token を作る。PC のブラウザで行う。
+
+1. GitHub の右上のアイコン →「Settings」→ 左の下の「Developer settings」→「Personal access tokens」→「Fine-grained tokens」→「Generate new token」
+2. 次のように入れて、「Generate token」を押す
+
+   | 項目 | 値 |
+   |---|---|
+   | Token name | `insta-curator-ios` |
+   | Expiration | 90 days |
+   | Resource owner | `KentaOsabe-Personal` |
+   | Repository access | Only select repositories →「`insta-curator`」だけ |
+   | Permissions | Repository permissions の「Actions」を「Read and write」（「Metadata」の Read-only は自動で付く）。ほかは付けない |
+
+3. 出たトークン（`github_pat_` で始まる）をコピーする。この画面を離れると二度と見られないので、次の「ショートカットを作る」で使うまで閉じない
+
+「Actions」の「Read and write」で、ワークフローを動かす（`dispatches`）ことと、実行の一覧を読む（`runs`）ことができる。同じトークンで `deploy.yml` も動かせるが、`main` をデプロイし直すだけなので害は無い。
+
+### ショートカットを作る（最初の一度だけ）
+
+iPhone の「ショートカット」アプリで、右上の「＋」から新しいショートカットを作り、名前を `insta-curator` にする。アクションを上から順に足す（括弧の中は英語の表示）。
+
+1. **テキスト**（Text）：トークンを貼る
+2. **変数を設定**（Set Variable）：変数名を `トークン`、入力を 1 の「テキスト」にする
+3. **メニューから選択**（Choose from Menu）：項目を「起動」「停止」「状態」の 3 つにする
+4. 「起動」の中に、**URL の内容を取得**（Get Contents of URL）を足す
+   - URL：`https://api.github.com/repos/KentaOsabe-Personal/insta-curator/actions/workflows/toggle-app.yml/dispatches`
+   - 「表示を増やす」を押して、方法（Method）を `POST` にする
+   - ヘッダ（Headers）を 3 つ足す
+
+     | キー | 値 |
+     |---|---|
+     | `Accept` | `application/vnd.github+json` |
+     | `Authorization` | `Bearer ` のあとに変数 `トークン`（`Bearer` と変数の間に半角スペースを 1 つ） |
+     | `X-GitHub-Api-Version` | `2022-11-28` |
+
+   - 本文を要求（Request Body）を JSON にし、フィールドを 2 つ足す
+     - `ref`：テキスト、`main`
+     - `inputs`：辞書。中に `enabled`：テキスト、`true`
+5. 「起動」の中の 4 の下に、**結果を表示**（Show Result）を足す。中身は `起動を頼んだ。` のあとに 4 の「URL の内容」
+6. 「停止」の中に、4 と 5 と同じものを作る。違うのは `enabled` を `false` にすることと、5 の文を `停止を頼んだ。` にすることだけ（4 と 5 を長押しして「複製」し、「停止」の中へドラッグすると早い）
+7. 「状態」の中に、**URL の内容を取得** を足す
+   - URL：`https://api.github.com/repos/KentaOsabe-Personal/insta-curator/actions/workflows/toggle-app.yml/runs?per_page=1`
+   - 方法は `GET` のまま。ヘッダは 4 と同じ 3 つ
+8. 7 の下に、**辞書の値を取得**（Get Dictionary Value）：キー `workflow_runs`
+9. **リストから項目を取得**（Get Item from List）：「最初の項目」
+10. **変数を設定**：変数名を `実行`、入力を 9 の「項目」にする
+11. **辞書の値を取得** を 3 つ足す。どれも入力（「辞書」の部分）を変数 `実行` にし、キーを `display_title`、`status`、`conclusion` にする
+12. **結果を表示**：中身を `[display_title] [status] [conclusion]`（11 の 3 つの「辞書の値」を半角スペースで並べる）
+
+保存したら、ホーム画面に置くと 1 タップで開ける（ショートカットを長押し →「共有」→「ホーム画面に追加」）。Siri に「insta-curator」と言っても動く。
+
+**このショートカットは人に共有しない**。トークンがショートカットの中に入っているので、一緒に渡ってしまう（iCloud でほかの自分の端末には同期される）。
+
+### 使う
+
+起動：ショートカットを開いて「起動」を選ぶ。`起動を頼んだ。` のあとに何も無いか、`workflow_run_id` などが出れば受け付けられた。`message` が出たら失敗（下の「失敗したとき」）。
+
+起動には 15〜20 分かかる。ときどき「状態」を選んで、進み具合を見る。
+
+| 「状態」の表示 | 意味 |
+|---|---|
+| `起動 queued` か `起動 in_progress` | 起動の途中 |
+| `起動 completed success` | 使える。Safari で開く |
+| `起動 completed failure` | 失敗した。GitHub のアプリか Safari で Actions の実行を開き、ログの 1 行を見る（上の「起動と停止（Actions から）」の「失敗したとき」） |
+| `停止 completed success` | 止まっている |
+
+停止：使い終わったら「停止」を選ぶ。5〜10 分で `停止 completed success` になる。止め忘れると 1 日 約 $3.8 かかる。
+
+**最初の一度は、次も確かめる**
+
+- 「停止」のあとの「状態」が、`停止 ...` と出ること。`起動 ...` と出たら、文字列の `false` がワークフローで真になっている。停止はされるが、名前が「起動」になり、`migrate` も実行されてしまうので直す
+- Wi-Fi を切って、モバイル回線からでも起動・停止できること
+
+### 失敗したとき（ショートカット）
+
+`URL の内容を取得` の結果に出る `message` で見分ける。
+
+| `message` | 直し方 |
+|---|---|
+| `Bad credentials` | トークンの貼り間違いか、期限切れ。1 のテキストを確かめる |
+| `Not Found` | URL の打ち間違いか、トークンにこのリポジトリが入っていない |
+| `Resource not accessible by personal access token` | トークンの「Actions」が「Read and write」になっていない |
+| `Unexpected inputs provided` や `Required input 'enabled' not provided` | 本文の `inputs` の形が違う。`inputs` が辞書で、その中に `enabled` があるかを見る |
+
+「状態」が `Get Item from List` などで止まるときは、まだ一度もワークフローが動いていない（実行の一覧が空）。
+
+### トークンを更新する
+
+期限が近づくと、GitHub からメールが来る。PC のブラウザで「Fine-grained tokens」→ `insta-curator-ios` →「Regenerate token」を押し、新しいトークンをショートカットの 1 のテキストに貼り直す。権限とリポジトリはそのまま引き継がれる。
+
+漏れたかもしれないときは、同じ画面で「Delete」してから作り直す。
 
 ## 起動と停止（PC から）
 

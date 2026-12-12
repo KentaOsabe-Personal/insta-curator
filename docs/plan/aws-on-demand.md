@@ -86,6 +86,16 @@
 | `budget_email` | Secrets の `BUDGET_EMAIL` から `TF_VAR_budget_email` で渡す |
 | `concurrency` | 起動・停止だけのグループにし、キャンセルしない。デプロイと同じグループにすると、待っている実行が 1 つに絞られ、片方が取り消されるため |
 
+### 2026-12-12（ステップ 7）
+
+| 論点 | 決定 |
+|---|---|
+| ショートカットの数 | **1 つにして、メニューで「起動」「停止」「状態」を選ぶ**。トークンを置く場所が 1 か所になり、更新で書き換えるのも 1 か所で済む |
+| 状態の確かめ方 | **ショートカットの「状態」で、最後の実行の名前と進み具合を出す**（`GET .../toggle-app.yml/runs?per_page=1` の `display_title`、`status`、`conclusion`）。起動に 15〜20 分かかるので、使えるようになったかを iPhone だけで知るため |
+| 起動・停止の結果 | **応答をそのまま表示し、`message` があれば失敗と見る**。応答は API の版によって空（204）か実行の ID（200）なので、中身の形に頼らない。`X-GitHub-Api-Version` は `2022-11-28` に固定する |
+| `enabled` の送り方 | **文字列の `"true"` と `"false"`**。PC からの `gh workflow run -f` と同じ形にして、どちらかで確かめれば両方に通じるようにする |
+| トークン | **fine-grained token。このリポジトリだけ、「Actions」の Read and write だけ、期限 90 日**。期限が来たら「Regenerate token」で作り直してショートカットに貼り直す。同じトークンで `deploy.yml` も動かせるが、`main` をデプロイし直すだけなので許す |
+
 ## 設計
 
 ### 構成
@@ -137,13 +147,16 @@ iOS（Safari）
 
 iOS の「ショートカット」アプリ → GitHub API → GitHub Actions で `terraform apply`。
 
-1. 起動のショートカット：GitHub の `workflow_dispatch` API（`POST /repos/{owner}/{repo}/actions/workflows/{id}/dispatches`）を呼び、`enabled=true` を入力として渡す
+1. ショートカットで「起動」を選ぶ：GitHub の `workflow_dispatch` API（`POST /repos/{owner}/{repo}/actions/workflows/{id}/dispatches`）を呼び、`enabled=true` を入力として渡す
 2. GitHub Actions
    1. OIDC で AWS の IAM ロールを引き受ける（アクセスキーは置かない）
    2. `terraform plan` を実行し、常設のリソースに差分があれば止める
    3. 起動のときは、ECS の単発タスクで `migrate` を実行する（`apply` の前）
    4. 2 の `plan` を `apply` する
-3. 停止のショートカット：同じワークフローを `enabled=false` で呼ぶ
+3. ショートカットで「停止」を選ぶ：同じワークフローを `enabled=false` で呼ぶ
+4. ショートカットで「状態」を選ぶ：最後の実行の名前（起動か停止）と進み具合を出す
+
+- ショートカットは 1 つにして、メニューで起動・停止・状態を選ぶ（トークンを 1 か所に置くため）。
 
 - 自動では止めない。止め忘れには AWS Budgets の通知で気づく。
 - ワークフローには `concurrency` を付け、`apply` が同時に走らないようにする。
@@ -255,7 +268,7 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
    - 手順は `infra/app/README.md` の「デプロイ」
 5. **使うときだけのリソース**：`enabled` で ALB、ECS サービス、`/api/*` のオリジンとビヘイビアを作る・消す。PC から `apply` して、iOS で一通り使えることを確かめる。デプロイのワークフローに、起動中なら ECS のサービスを新しいイメージで更新することを足す。手順は `infra/app/README.md` の「起動と停止（PC から）」
 6. **起動・停止のワークフロー**（GitHub Actions）：起動・停止（`workflow_dispatch`）、`migrate`。出力をログに出さないこと。`.github/workflows/toggle-app.yml`。手順は `infra/app/README.md` の「起動と停止（Actions から）」
-7. **iOS のショートカット**：起動と停止
+7. **iOS のショートカット**：起動、停止、状態（最後の実行の進み具合）。手順は `infra/app/README.md` の「起動と停止（iOS から）」
 8. **データの移行**：上の「データの移行」の手順
 9. **README** に、構成、デプロイと起動・停止のしかた、トークンの更新のしかた、費用の目安を書く
 
