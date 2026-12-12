@@ -409,3 +409,34 @@ class TabApiTests(APITestCase):
         last = self.client.delete(f"/api/tabs/{food.id}")
         self.assertEqual(last.status_code, 400)
         self.assertTrue(Tab.objects.filter(pk=food.pk).exists())
+
+    # テストケース: 3 つのタブを並べ替え、続けて一部のタブだけ・重複・存在しない id を送る
+    # 期待値: 並べ替えた順で一覧が返り、次の一覧も同じ順になる。全タブがそろわない並び順は 400 で変わらない
+    def test_reorder(self):
+        food = Tab.objects.get(name="ご飯")
+        fashion = Tab.objects.create(name="服", position=1)
+        cafe = Tab.objects.create(name="カフェ", position=2)
+
+        reordered = self.client.put(
+            "/api/tabs/order", {"tabIds": [cafe.id, food.id, fashion.id]}, format="json"
+        )
+        self.assertEqual(reordered.status_code, 200)
+        self.assertEqual([tab["name"] for tab in reordered.data], ["カフェ", "ご飯", "服"])
+        listed = self.client.get("/api/tabs")
+        self.assertEqual([tab["name"] for tab in listed.data], ["カフェ", "ご飯", "服"])
+
+        for tab_ids in (
+            [food.id, fashion.id],
+            [cafe.id, food.id, food.id],
+            [cafe.id, food.id, 9999],
+        ):
+            invalid = self.client.put("/api/tabs/order", {"tabIds": tab_ids}, format="json")
+            self.assertEqual(invalid.status_code, 400)
+            self.assertEqual(
+                invalid.data["tabIds"],
+                ["タブの一覧が変わっています。画面を読み込み直してください。"],
+            )
+        not_list = self.client.put("/api/tabs/order", {"tabIds": "1,2"}, format="json")
+        self.assertEqual(not_list.status_code, 400)
+        listed = self.client.get("/api/tabs")
+        self.assertEqual([tab["name"] for tab in listed.data], ["カフェ", "ご飯", "服"])

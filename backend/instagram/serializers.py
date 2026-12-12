@@ -107,6 +107,25 @@ class TabSerializer(serializers.ModelSerializer):
         return name
 
 
+class TabOrderSerializer(serializers.Serializer):
+    """タブの並び順。すべてのタブの id を、並べたい順に 1 回ずつ並べる。"""
+
+    tabIds = serializers.ListField(
+        child=serializers.IntegerField(),
+        error_messages={"not_a_list": "タブの並び順の形式が正しくありません。"},
+    )
+
+    def validate_tabIds(self, value: list[int]) -> list[int]:
+        # 並び替えの途中で別の画面からタブを増やした・消した場合も、一覧を読み込み直してもらう。
+        if len(value) != len(set(value)) or set(value) != set(
+            Tab.objects.values_list("id", flat=True)
+        ):
+            raise serializers.ValidationError(
+                "タブの一覧が変わっています。画面を読み込み直してください。"
+            )
+        return value
+
+
 class PostSerializer(serializers.ModelSerializer):
     accountId = serializers.IntegerField(source="account_id", read_only=True)
     username = serializers.CharField(source="account.username", read_only=True)

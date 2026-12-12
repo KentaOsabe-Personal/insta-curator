@@ -22,6 +22,7 @@ from .serializers import (
     PostSerializer,
     SavedCreateSerializer,
     SavedUpdateSerializer,
+    TabOrderSerializer,
     TabSerializer,
     TrackedAccountSerializer,
     serialize_account_lookup,
@@ -82,16 +83,38 @@ class StatusView(APIView):
         )
 
 
+def _tabs_queryset() -> QuerySet[Tab]:
+    # 集計（annotate）を付けたクエリでは Meta.ordering が使われないため、並び順を明示する。
+    return Tab.objects.annotate(account_count=Count("accounts", distinct=True)).order_by(
+        "position", "id"
+    )
+
+
 class TabListCreateView(generics.ListCreateAPIView):
     serializer_class = TabSerializer
     pagination_class = None
 
     def get_queryset(self):
-        return Tab.objects.annotate(account_count=Count("accounts", distinct=True))
+        return _tabs_queryset()
 
     def perform_create(self, serializer: TabSerializer) -> None:
         last = Tab.objects.order_by("-position").first()
         serializer.save(position=(last.position + 1) if last else 0)
+
+
+class TabOrderView(APIView):
+    """タブを並べ替える。受け取った順に position を振り直し、並べ替えたあとのタブ一覧を返す。"""
+
+    def put(self, request: Request) -> Response:
+        input_serializer = TabOrderSerializer(data=request.data)
+        input_serializer.is_valid(raise_exception=True)
+        tab_ids = input_serializer.validated_data["tabIds"]
+        with transaction.atomic():
+            tabs = Tab.objects.select_for_update().in_bulk(tab_ids)
+            for position, tab_id in enumerate(tab_ids):
+                tabs[tab_id].position = position
+            Tab.objects.bulk_update(tabs.values(), ["position"])
+        return Response(TabSerializer(_tabs_queryset(), many=True).data)
 
 
 class TabDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -99,7 +122,7 @@ class TabDetailView(generics.RetrieveUpdateDestroyAPIView):
     http_method_names = ["get", "patch", "delete"]
 
     def get_queryset(self):
-        return Tab.objects.annotate(account_count=Count("accounts", distinct=True))
+        return _tabs_queryset()
 
     def destroy(self, request: Request, *args, **kwargs) -> Response:
         tab = self.get_object()
