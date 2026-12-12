@@ -230,6 +230,7 @@ resource "aws_iam_role_policy" "github_actions_deploy" {
 # - ECS のサービス（タスク定義とクラスターは常設で、手元の apply でだけ変える）
 # - CloudFront のディストリビューションの更新：常設のリソースの設定を書き換える唯一の例外。
 #   /api/* のオリジンとビヘイビアを付け外しするのに要る。ID はランダムで bootstrap から分からないので絞らない
+# - migrate の単発タスクを動かす（ステップ 6）
 # IAM のロールは作れない。PassRole で、常設の 2 つのロールを ECS のタスクに渡すことだけができる。
 data "aws_iam_policy_document" "github_actions_toggle" {
   statement {
@@ -269,6 +270,21 @@ data "aws_iam_policy_document" "github_actions_toggle" {
       "ecs:TagResource",
     ]
     resources = [local.app_ecs_service_arn]
+  }
+
+  # 起動のたびに、ECS の単発タスクで migrate を実行する（ステップ 6）。常設のタスク定義を、常設のクラスターでだけ動かせる。
+  # 終わるのを待つ DescribeTasks は read-app-resources の ecs:Describe* にある。
+  # run-task にタグ（--tags、--propagate-tags）は付けない（付けると ecs:TagResource が要る）
+  statement {
+    sid       = "RunMigrateTask"
+    actions   = ["ecs:RunTask"]
+    resources = ["arn:aws:ecs:${var.region}:*:task-definition/${var.app_name}-backend:*"]
+
+    condition {
+      test     = "ArnLike"
+      variable = "ecs:cluster"
+      values   = ["arn:aws:ecs:${var.region}:*:cluster/${var.app_name}"]
+    }
   }
 
   statement {

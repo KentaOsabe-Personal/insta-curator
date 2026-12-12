@@ -75,6 +75,17 @@
 | Aurora の `sql_mode` | **Django の接続ごとに、ローカルの MySQL 8.4 の既定と同じ値にする**（`init_command`）。Aurora の既定は strict でなく、最初の `migrate` で Django が警告した（`mysql.W002`）。strict でないと、長すぎる値などが黙って切り詰められ、ローカルとテストでは起きないので気づきにくい。パラメータグループで変える案は、Aurora の再起動がいるので取らない |
 | フロントのバケットポリシー | data の `aws_iam_policy_document` をやめ、`jsonencode` で書く。data のままだと、ディストリビューションに変更がある `apply`（起動と停止のたび）でポリシーの書き換えが plan に出て、Actions のロールに無い権限が要るため |
 
+### 2026-12-12（ステップ 6）
+
+| 論点 | 決定 |
+|---|---|
+| ワークフロー | `.github/workflows/toggle-app.yml`。`workflow_dispatch` の boolean の入力 `enabled` で起動・停止する。実行の名前は「起動」か「停止」にして、iOS から一覧で見分けられるようにする |
+| `migrate` の順番 | **起動の `apply` の前に**実行する。クラスター、タスク定義、タスクのセキュリティグループは常設なので、止めている間でも単発タスクを動かせる。失敗したら起動しない（ALB を作って 10 分待つ前に分かる。新しいイメージを古いスキーマで動かさない）。Aurora もここで再開する |
+| 常設のリソースの差分 | **`plan` を見て、使うときだけのリソースとディストリビューションの更新のほかに差分があれば、`apply` せずに止める**。`main` のコードを手元でまだ `apply` していないと、権限の無い変更の途中で失敗して作りかけが残るか、ディストリビューションの差分を黙って戻すため。手元から `apply` するのは `main` に入ったコードだけにする |
+| 失敗したときのログ | 結果の 1 行に加えて、**失敗したリソースのアドレスと、足りない権限の名前だけ**を出す。Actions のロールの権限が足りないことは Actions でしか分からず、1 行だけでは直せないため。エラーの本文（バケット名、ドメイン、ARN が入る）は出さない |
+| `budget_email` | Secrets の `BUDGET_EMAIL` から `TF_VAR_budget_email` で渡す |
+| `concurrency` | 起動・停止だけのグループにし、キャンセルしない。デプロイと同じグループにすると、待っている実行が 1 つに絞られ、片方が取り消されるため |
+
 ## 設計
 
 ### 構成
@@ -129,8 +140,9 @@ iOS の「ショートカット」アプリ → GitHub API → GitHub Actions �
 1. 起動のショートカット：GitHub の `workflow_dispatch` API（`POST /repos/{owner}/{repo}/actions/workflows/{id}/dispatches`）を呼び、`enabled=true` を入力として渡す
 2. GitHub Actions
    1. OIDC で AWS の IAM ロールを引き受ける（アクセスキーは置かない）
-   2. `terraform apply` を実行する
-   3. 起動したら、ECS の単発タスクで `migrate` を実行する
+   2. `terraform plan` を実行し、常設のリソースに差分があれば止める
+   3. 起動のときは、ECS の単発タスクで `migrate` を実行する（`apply` の前）
+   4. 2 の `plan` を `apply` する
 3. 停止のショートカット：同じワークフローを `enabled=false` で呼ぶ
 
 - 自動では止めない。止め忘れには AWS Budgets の通知で気づく。
@@ -242,7 +254,7 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
    - CloudFront の URL で画面が出ることと、ECR にイメージがあることを確かめる
    - 手順は `infra/app/README.md` の「デプロイ」
 5. **使うときだけのリソース**：`enabled` で ALB、ECS サービス、`/api/*` のオリジンとビヘイビアを作る・消す。PC から `apply` して、iOS で一通り使えることを確かめる。デプロイのワークフローに、起動中なら ECS のサービスを新しいイメージで更新することを足す。手順は `infra/app/README.md` の「起動と停止（PC から）」
-6. **起動・停止のワークフロー**（GitHub Actions）：起動・停止（`workflow_dispatch`）、`migrate`。出力をログに出さないこと
+6. **起動・停止のワークフロー**（GitHub Actions）：起動・停止（`workflow_dispatch`）、`migrate`。出力をログに出さないこと。`.github/workflows/toggle-app.yml`。手順は `infra/app/README.md` の「起動と停止（Actions から）」
 7. **iOS のショートカット**：起動と停止
 8. **データの移行**：上の「データの移行」の手順
 9. **README** に、構成、デプロイと起動・停止のしかた、トークンの更新のしかた、費用の目安を書く
