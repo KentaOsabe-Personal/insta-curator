@@ -123,14 +123,99 @@ terraform plan -var enabled=false
 起動中なら `-var enabled=true` にする（`false` のまま `apply` すると止まる）。
 
 - 常設のリソースを変えるのは、手元からの `apply` だけ。Actions のロールには、常設のリソースを読む権限と、デプロイで中身（イメージ、フロントのファイル、キャッシュ）を書き込む権限しかない。
+- **手元から `apply` するのは、`main` に入ったコードだけにする**。起動・停止のワークフローは `main` のコードで `plan` し、常設のリソースに差分があると止まる（下の「起動と停止（Actions から）」）。`main` を変えたのに手元で `apply` していないときも、同じく止まる。
 - Instagram の長期トークンを更新するときは、手順 4 の `put-parameter` で `IG_ACCESS_TOKEN` だけを上書きする。次に起動したタスクから新しい値を使う。
 - `MYSQL_PASSWORD` を変えたいときは、`secrets.tf` の `mysql_password_version` を上げて `apply` する（Aurora と SSM の両方に新しい値が入る）。
 - 最初の `apply` が途中で失敗し、Aurora と `MYSQL_PASSWORD` のどちらかだけが作られたときも、`mysql_password_version` を上げて `apply` し直す。ランダムな値は `apply` のたびに作り直されるので、両方に同じ値を入れ直すため。
-- 起動・停止のワークフロー（ステップ 6）でこのモジュールを `apply` するときは、`budget_email` を Secrets から `TF_VAR_budget_email` で渡す。
+
+## 起動と停止（Actions から）
+
+`.github/workflows/toggle-app.yml` を `workflow_dispatch` で動かす。入力は `enabled`（`true` で起動、`false` で停止）。iOS のショートカット（ステップ 7）も、このワークフローを GitHub の API で呼ぶ。
+
+ワークフローがすること：
+
+1. `terraform plan` を実行し、変わるものを確かめる。変わってよいのは、使うときだけのリソース（ALB、ターゲットグループ、リスナー、リスナールール、ECS サービス、秘密のヘッダーの値）と、ディストリビューションの更新（`/api/*` の付け外し）だけ。ほかに差分があれば、`apply` せずに止まり、差分のあるリソースのアドレスを出す
+2. 起動のときだけ、ECS の単発タスクで `migrate` を実行する。失敗したら起動しない
+3. 1 の `plan` をそのまま `apply` する
+
+ログには結果の 1 行だけを出す（`plan` と `apply` の出力は捨てる）。失敗したときは、失敗したリソースのアドレスと、足りない権限の名前（`not authorized to perform` の部分）だけを出す（`.github/scripts/terraform-failure-hint.sh`）。
+
+### 最初の一度だけ
+
+1. Actions のロールに、`migrate` の単発タスクを動かす権限（`toggle-app` の `ecs:RunTask`）を足す。`infra/bootstrap` で `apply` する。確かめを求められたら `yes` を打つ。`Plan: 0 to add, 1 to change, 0 to destroy` と出る
+
+   ```bash
+   cd ../bootstrap
+   terraform init -backend-config=backend.hcl
+   ```
+
+   ```bash
+   terraform apply
+   ```
+
+   ```bash
+   cd ../app
+   ```
+
+2. 予算の通知先のメールアドレスを、GitHub の Secrets に入れる。`terraform.tfvars` から読むので、入力はいらない。`✓ Set Actions secret BUDGET_EMAIL ...` と出れば入っている（`terraform.tfvars` の値は `budget_email = "..."` の形で書いてある前提）
+
+   ```bash
+   gh secret set BUDGET_EMAIL --body "$(sed -n 's/^budget_email *= *"\(.*\)"/\1/p' terraform.tfvars)"
+   ```
+
+3. 手元の `plan` に、常設のリソースの差分が無いことを確かめる。止めているなら `No changes.` と出る
+
+   ```bash
+   terraform plan -var enabled=false
+   ```
+
+   PR を `main` にマージすると、ワークフローを動かせるようになる（ワークフローは `main` にあるものしか動かせず、ロールも `main` からしか引き受けられない）。
+
+### 起動
+
+入力はいらない。何も出なければ始まっている。
+
+```bash
+gh workflow run toggle-app.yml --ref main -f enabled=true
+```
+
+数秒おいてから、終わるのを待つ（15〜20 分）。最後に `✓ Run 起動 (...) completed with 'success'` と出れば使える
+
+```bash
+gh run watch "$(gh run list --workflow toggle-app.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+```
+
+使えることは、下の「起動と停止（PC から）」の「確かめる」と同じやり方で確かめる。
+
+### 停止
+
+```bash
+gh workflow run toggle-app.yml --ref main -f enabled=false
+```
+
+待ち方は起動と同じ（5〜10 分）。止まったことは、下の「停止」のコマンドで確かめる。
+
+### 失敗したとき
+
+- **`常設のリソースに差分がある`**：出たアドレスのリソースを、`main` のコードで手元から `apply` する（`-var enabled` は今の状態に合わせる）。そのあと、ワークフローをやり直す。
+- **`足りない権限`**：出た権限を `infra/bootstrap/github_oidc.tf` に足して、`infra/bootstrap` で `apply` する。
+- **`state がロックされている`**：手元やほかの実行の `apply` が終わるのを待つ。終わっているのに残っているとき（実行を途中で止めたときなど）は、手元で `terraform plan -var enabled=false` を実行すると、エラーにロックの ID（`ID:` の行）が出る。その ID で外す
+
+  ```bash
+  terraform force-unlock <ロックの ID>
+  ```
+
+- **`migrate が失敗した`**：ログを見る
+
+  ```bash
+  aws logs tail /ecs/insta-curator-backend --since 30m
+  ```
+
+- **`terraform apply が失敗した`**：作りかけのリソースが残っていることがある。もう一度同じ `enabled` で動かすか、手元で `apply` する。
 
 ## 起動と停止（PC から）
 
-起動・停止のワークフロー（ステップ 6）ができるまでは、PC から `apply` する。`infra/app` で実行する。
+Actions が使えないときは、PC から `apply` する。`infra/app` で実行する。
 
 ### 最初の一度だけ
 

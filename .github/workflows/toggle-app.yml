@@ -1,0 +1,160 @@
+name: Toggle app
+
+# 使うときだけのリソース（ALB、ECS サービス、CloudFront の /api/*）を作る・消す（docs/plan/aws-on-demand.md）。
+# iOS のショートカットから workflow_dispatch の API で呼ぶ。enabled=true で起動、false で停止。
+# 起動のときは、先に ECS の単発タスクで migrate を実行してから、apply する。
+#
+# このリポジトリは public なので、Actions のログは誰でも読める。
+# - plan と apply の出力はファイルに捨て、結果の 1 行だけを出す（CloudFront のドメイン、バケット名、ARN が出るため）。
+#   失敗したときは、リソースのアドレスと足りない権限の名前だけを出す（.github/scripts/terraform-failure-hint.sh）
+# - ログのファイルは成果物（artifact）に上げない。public のリポジトリでは誰でもダウンロードできる
+# - ジョブに environment: を付けない。OIDC の sub が変わり、ロールの信頼ポリシー（main ブランチだけ）に合わなくなる
+on:
+  workflow_dispatch:
+    inputs:
+      enabled:
+        description: 起動するなら true、止めるなら false
+        type: boolean
+        required: true
+
+run-name: ${{ inputs.enabled && '起動' || '停止' }}
+
+permissions:
+  contents: read
+  id-token: write
+
+# apply を同時に走らせない。途中で止めると、作りかけのリソースと state のロックが残るので、キャンセルもしない。
+# deploy とは同じグループにしない（待っている実行は 1 グループに 1 つだけで、古いほうが取り消されるため）
+concurrency:
+  group: toggle-app
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-1
+
+jobs:
+  toggle:
+    runs-on: ubuntu-latest
+    # 起動は migrate（1〜2 分）と apply（10〜15 分）。ロールのセッションは 1 時間
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: infra/app
+    env:
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
+      TF_VAR_enabled: ${{ inputs.enabled }}
+      TF_IN_AUTOMATION: 'true'
+      # infra/app の ECS のクラスターとタスク定義（どちらも常設）
+      ECS_CLUSTER: insta-curator
+      TASK_DEFINITION: insta-curator-backend
+      HINT: ${{ github.workspace }}/.github/scripts/terraform-failure-hint.sh
+    steps:
+      - name: Check secrets
+        working-directory: .
+        run: |
+          : "${TF_STATE_BUCKET:?Secrets に TF_STATE_BUCKET がない（infra/bootstrap/README.md）}"
+          : "${TF_VAR_budget_email:?Secrets に BUDGET_EMAIL がない（infra/app/README.md）}"
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: '~1.17.0'
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Terraform init
+        run: |
+          log="$RUNNER_TEMP/init.log"
+          if ! terraform init -input=false -no-color -backend-config="bucket=${TF_STATE_BUCKET}" > "$log" 2>&1; then
+            echo "::error::terraform init が失敗した"
+            sh "$HINT" "$log"
+            exit 1
+          fi
+          echo "terraform init が通った"
+
+      # 起動・停止で変わってよいのは、使うときだけのリソースと、ディストリビューションの更新（/api/* の付け外し）だけ。
+      # ほかに差分があれば、main のコードを手元でまだ apply していない（またはその逆）。
+      # そのまま apply すると、権限の無い変更の途中で失敗したり、ディストリビューションの差分を黙って戻したりするので、止める
+      - name: Terraform plan
+        run: |
+          log="$RUNNER_TEMP/plan.log"
+          if ! terraform plan -input=false -no-color -lock-timeout=5m -out="$RUNNER_TEMP/tfplan" > "$log" 2>&1; then
+            echo "::error::terraform plan が失敗した"
+            sh "$HINT" "$log"
+            exit 1
+          fi
+          terraform show -json "$RUNNER_TEMP/tfplan" > "$RUNNER_TEMP/plan.json"
+
+          unexpected="$(jq -r '
+            def on_demand:
+              test("^(random_password\\.origin_verify|aws_lb\\.main|aws_lb_target_group\\.backend|aws_lb_listener\\.http|aws_lb_listener_rule\\.from_cloudfront|aws_ecs_service\\.backend)\\[0\\]$");
+            [.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])]
+            | map(select(((.address | on_demand)
+                or (.address == "aws_cloudfront_distribution.main" and .change.actions == ["update"])) | not))
+            | .[] | "  \(.address)（\(.change.actions | join(","))）"
+          ' "$RUNNER_TEMP/plan.json")"
+          if [ -n "$unexpected" ]; then
+            echo "::error::常設のリソースに差分がある。main のコードを手元で apply してから、やり直す"
+            printf '%s\n' "$unexpected"
+            exit 1
+          fi
+
+          jq -r '
+            [.resource_changes[]?.change.actions] as $a
+            | "plan：作る \([$a[] | select(index("create"))] | length)、変える \([$a[] | select(. == ["update"])] | length)、消す \([$a[] | select(index("delete"))] | length)"
+          ' "$RUNNER_TEMP/plan.json"
+
+      # 起動のたびに、API を動かす前に migrate を実行する。クラスター、タスク定義、タスクのセキュリティグループは常設なので、
+      # 止めている間でも動かせる。失敗したら起動しない（ALB を作って 10 分待つ前に分かる。古いスキーマで API を動かさない）。
+      # Aurora が止まっていれば、ここで再開する（15〜30 秒）。
+      # run-task の出力には ARN（アカウント ID を含む）が入るので、タスクの ARN だけを変数に取り、表示しない
+      - name: Migrate
+        if: inputs.enabled
+        run: |
+          netconf="$(terraform output -raw run_task_network_configuration)"
+          task_arn="$(aws ecs run-task --cluster "$ECS_CLUSTER" --task-definition "$TASK_DEFINITION" \
+            --launch-type FARGATE --network-configuration "$netconf" \
+            --overrides '{"containerOverrides":[{"name":"backend","command":["python","manage.py","migrate","--noinput"]}]}' \
+            --query 'tasks[0].taskArn' --output text)"
+          if [ -z "$task_arn" ] || [ "$task_arn" = "None" ]; then
+            echo "::error::migrate のタスクを始められなかった"
+            exit 1
+          fi
+          echo "migrate のタスクを始めた。終わるのを待つ（1〜2 分）"
+          aws ecs wait tasks-stopped --cluster "$ECS_CLUSTER" --tasks "$task_arn"
+
+          # コンテナが始まらなかったときは exitCode が無い（None）。stopCode は TaskFailedToStart などの決まった値
+          result="$(aws ecs describe-tasks --cluster "$ECS_CLUSTER" --tasks "$task_arn" \
+            --query 'tasks[0].[containers[0].exitCode, stopCode]' --output text)"
+          exit_code="$(printf '%s' "$result" | cut -f1)"
+          stop_code="$(printf '%s' "$result" | cut -f2)"
+          if [ "$exit_code" != "0" ]; then
+            echo "::error::migrate が失敗した（終了コード：${exit_code}、stopCode：${stop_code}）。起動しない。手元で aws logs tail /ecs/insta-curator-backend --since 30m を見る"
+            exit 1
+          fi
+          echo "migrate が終わった"
+
+      - name: Terraform apply
+        run: |
+          log="$RUNNER_TEMP/apply.log"
+          if [ "$TF_VAR_enabled" = "true" ]; then
+            echo "起動する。ECS のタスクがヘルスチェックに通り、ディストリビューションの更新が行き渡るまで待つ（10〜15 分）"
+          else
+            echo "止める。ディストリビューションの更新が行き渡るまで待つ（5〜10 分）"
+          fi
+          if ! terraform apply -input=false -no-color -lock-timeout=5m "$RUNNER_TEMP/tfplan" > "$log" 2>&1; then
+            echo "::error::terraform apply が失敗した。作りかけのリソースが残っているかもしれないので、もう一度起動か停止をやり直す"
+            sh "$HINT" "$log"
+            exit 1
+          fi
+          if [ "$TF_VAR_enabled" = "true" ]; then
+            echo "起動した。API が使える"
+          else
+            echo "止めた"
+          fi
