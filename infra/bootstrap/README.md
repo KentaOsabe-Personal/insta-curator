@@ -6,7 +6,7 @@ Terraform の準備のために、一度だけ手で `apply` するルートモ�
 |---|---|
 | S3 バケット（`insta-curator-tfstate-<ランダム>`） | Terraform の state。バージョニング、暗号化、公開ブロック、HTTPS のみ。ロックは S3 のネイティブのロック（`use_lockfile`） |
 | IAM の OIDC プロバイダー（`token.actions.githubusercontent.com`） | GitHub Actions からアクセスキーなしで AWS に入る |
-| IAM ロール（`insta-curator-github-actions`） | `main` ブランチの Actions だけが引き受けられる。権限は state の `app/` の読み書きと、`infra/app` の常設のリソースの読み取り（`read-app-resources`） |
+| IAM ロール（`insta-curator-github-actions`） | `main` ブランチの Actions だけが引き受けられる。権限は state の `app/` の読み書き、`infra/app` の常設のリソースの読み取り（`read-app-resources`）、デプロイでの中身の書き込み（`deploy`：ECR へのイメージの push、フロントのバケットのオブジェクト、CloudFront のキャッシュの消去）。リソースの設定は変えられない |
 
 ステップ 3 以降のリソース（VPC、CloudFront、Aurora など）は、別のルートモジュール（[infra/app](../app/README.md)）に置く。state のキーは `app/terraform.tfstate` にする。このモジュールの state（`bootstrap/terraform.tfstate`）は、Actions のロールからは読めない。
 
