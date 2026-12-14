@@ -222,7 +222,8 @@ gh workflow run toggle-app.yml --ref main -f enabled=false
 - `.github/workflows/auto-stop.yml` が、毎時 10 分と 40 分に「使っていないか」を判断する（`.github/scripts/auto-stop-check.sh`）。使っていないときだけ、`toggle-app.yml` を `enabled=false`、`auto_stop=true` で呼ぶ。止める手順は手動の停止と同じ
 - 「使っていない」は、ALB の `RequestCount`（ヘルスチェックは含まない）の直近 60 分の合計が 0 のとき。ECS サービスを作ってから 60 分たっていなければ、0 でも止めない
 - ALB か ECS サービスが無ければ「止めている」として、CloudWatch も読まずにすぐ終わる
-- `toggle-app.yml` の実行の名前は「自動停止」になる。順番が来てからもう一度判断するので、確認のあとに手動で起動していても止めない
+- `toggle-app.yml` の実行の名前は「自動停止」になる。順番が来てからもう一度判断するので、確認のあとに手動で起動していても止めない。そのときの「自動停止」は、止めていなくても緑のチェックが付く（実行を開いて、ログの 1 行を見る）
+- 「自動停止」の実行が失敗したとき（`常設のリソースに差分がある` など）は、次の確認が `前の自動停止で止まらなかった` で失敗し、GitHub から失敗のメールが来る。上の「失敗したとき」で直す
 - 確認の実行は `auto-stop.yml` の一覧に出る。`toggle-app.yml` の一覧（ショートカットの「状態」）には、止めるときの「自動停止」だけが出る
 - ログには判断の結果の 1 行（`止めている（ALB が無い）`、`起動して 60 分たっていない（N 分）ので止めない`、`直近 60 分に N 件のリクエストがあるので止めない`、`60 分使っていないので止める`）だけを出す
 - Actions のロールに CloudWatch のメトリクスを読む権限（`cloudwatch:GetMetricStatistics`）が要る。無いと、起動して 60 分たったあとの確認が失敗する（[infra/bootstrap/README.md](../bootstrap/README.md) の「2 回目以降」）

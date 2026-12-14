@@ -54,11 +54,19 @@ jobs:
         id: usage
         run: bash .github/scripts/auto-stop-check.sh
 
-      # 止める手順（plan で常設のリソースの差分を見て、enabled=false で apply する）は toggle-app.yml にだけある
+      # 止める手順（plan で常設のリソースの差分を見て、enabled=false で apply する）は toggle-app.yml にだけある。
+      # GITHUB_TOKEN で呼んだ実行が失敗しても、失敗のメールは届かないことがある（実行したのが github-actions[bot] になるため）。
+      # 前の自動停止が失敗したまま（main と AWS がずれている、など）なら、このワークフローを失敗させて、schedule の失敗のメールで知らせる
       - name: Request auto stop
         if: steps.usage.outputs.decision == 'idle'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          last="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow toggle-app.yml --limit 1 \
+            --json displayTitle,conclusion --jq '.[0] | "\(.displayTitle)/\(.conclusion)"')"
+          if [ "$last" = "自動停止/failure" ]; then
+            echo "::error::前の自動停止で止まらなかった。toggle-app.yml の「自動停止」の実行を見て直す（infra/app/README.md の「失敗したとき」）"
+            exit 1
+          fi
           gh workflow run toggle-app.yml --repo "$GITHUB_REPOSITORY" --ref main -f enabled=false -f auto_stop=true
           echo "起動・停止のワークフローに自動停止を頼んだ"
