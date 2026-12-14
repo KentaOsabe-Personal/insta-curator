@@ -115,6 +115,15 @@ data "aws_iam_policy_document" "github_actions_read_app" {
     resources = ["*"]
   }
 
+  # 自動停止（.github/scripts/auto-stop-check.sh）で、ALB の RequestCount を読む。
+  # ALB と ECS のサービスを探すのは、上の elasticloadbalancing:Describe* と ecs:Describe* で足りる。
+  # CloudWatch のメトリクスの読み取りは、リソースを絞れない
+  statement {
+    sid       = "ReadAlbMetrics"
+    actions   = ["cloudwatch:GetMetricStatistics"]
+    resources = ["*"]
+  }
+
   # ECS のタスクの 2 つのロール（ステップ 5）の設定を読む
   statement {
     sid = "ReadAppEcsRoles"

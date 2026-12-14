@@ -2,6 +2,7 @@ name: Toggle app
 
 # 使うときだけのリソース（ALB、ECS サービス、CloudFront の /api/*）を作る・消す（docs/plan/aws-on-demand.md）。
 # iOS のショートカットから workflow_dispatch の API で呼ぶ。enabled=true で起動、false で停止。
+# 自動停止の確認（.github/workflows/auto-stop.yml）も、使っていないときに auto_stop=true、enabled=false で呼ぶ。
 # 起動のときは、先に ECS の単発タスクで migrate を実行してから、apply する。
 #
 # このリポジトリは public なので、Actions のログは誰でも読める。
@@ -16,8 +17,15 @@ on:
         description: 起動するなら true、止めるなら false
         type: boolean
         required: true
+      # ショートカットは enabled だけを送るので、既定は false（手動の起動・停止）にする
+      auto_stop:
+        description: 自動停止として止めるなら true（auto-stop.yml から呼ぶ。enabled=false と一緒に使う）
+        type: boolean
+        required: false
+        default: false
 
-run-name: ${{ inputs.enabled && '起動' || '停止' }}
+# && は || より先に結び付くので、auto_stop が false なら今までどおり「起動」か「停止」になる
+run-name: ${{ inputs.auto_stop && '自動停止' || inputs.enabled && '起動' || '停止' }}
 
 permissions:
   contents: read
@@ -49,7 +57,15 @@ jobs:
       ECS_CLUSTER: insta-curator
       TASK_DEFINITION: insta-curator-backend
       HINT: ${{ github.workspace }}/.github/scripts/terraform-failure-hint.sh
+      AUTO_STOP: ${{ inputs.auto_stop }}
     steps:
+      - name: Check inputs
+        working-directory: .
+        run: |
+          if [ "$AUTO_STOP" = "true" ] && [ "$TF_VAR_enabled" = "true" ]; then
+            echo "::error::自動停止（auto_stop=true）では起動できない。enabled=false で呼ぶ"
+            exit 1
+          fi
       - name: Check secrets
         working-directory: .
         run: |
@@ -68,7 +84,17 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
           mask-aws-account-id: true
 
+      # 自動停止のときは、順番待ち（concurrency）で順番が来てから、もう一度同じ判断をする。
+      # 確認のあとに手動で起動していれば、ここで「使っている」か「起動して 60 分たっていない」になり、止めずに終わる。
+      # このステップより後は、手動の起動・停止か、ここで idle（使っていない）になったときだけ動く
+      - name: Check usage
+        id: usage
+        if: inputs.auto_stop
+        working-directory: .
+        run: bash .github/scripts/auto-stop-check.sh
+
       - name: Terraform init
+        if: ${{ !inputs.auto_stop || steps.usage.outputs.decision == 'idle' }}
         run: |
           log="$RUNNER_TEMP/init.log"
           if ! terraform init -input=false -no-color -backend-config="bucket=${TF_STATE_BUCKET}" > "$log" 2>&1; then
@@ -82,6 +108,7 @@ jobs:
       # ほかに差分があれば、main のコードを手元でまだ apply していない（またはその逆）。
       # そのまま apply すると、権限の無い変更の途中で失敗したり、ディストリビューションの差分を黙って戻したりするので、止める
       - name: Terraform plan
+        if: ${{ !inputs.auto_stop || steps.usage.outputs.decision == 'idle' }}
         run: |
           log="$RUNNER_TEMP/plan.log"
           if ! terraform plan -input=false -no-color -lock-timeout=5m -out="$RUNNER_TEMP/tfplan" > "$log" 2>&1; then
@@ -141,9 +168,12 @@ jobs:
           echo "migrate が終わった"
 
       - name: Terraform apply
+        if: ${{ !inputs.auto_stop || steps.usage.outputs.decision == 'idle' }}
         run: |
           log="$RUNNER_TEMP/apply.log"
-          if [ "$TF_VAR_enabled" = "true" ]; then
+          if [ "$AUTO_STOP" = "true" ]; then
+            echo "自動停止で止める。ディストリビューションの更新が行き渡るまで待つ（5〜10 分）"
+          elif [ "$TF_VAR_enabled" = "true" ]; then
             echo "起動する。ECS のタスクがヘルスチェックに通り、ディストリビューションの更新が行き渡るまで待つ（10〜15 分）"
           else
             echo "止める。ディストリビューションの更新が行き渡るまで待つ（5〜10 分）"

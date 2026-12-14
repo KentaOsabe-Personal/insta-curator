@@ -307,6 +307,7 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
 - WAF（総当たりが気になったら、レート制限のルールで足す。CloudFront 用の WAF は us-east-1 に作る決まりがあるので、Terraform では us-east-1 の provider を `alias` で用意する）
 - ALB の常設（起動を 1〜2 分にしたくなったら検討する。月 約 $23 増える）
 - 自動での停止
+  - その後、使っていない起動を 30 分ごとに確認して自動で止めることにした（[#54](https://github.com/KentaOsabe-Personal/insta-curator/issues/54)）
 - 止めている間の「停止中」の表示
   - [#54](https://github.com/KentaOsabe-Personal/insta-curator/issues/54) で、一文だけを出すようにした
 - Cognito などでのログイン（Basic 認証で足りなくなったら検討する）
