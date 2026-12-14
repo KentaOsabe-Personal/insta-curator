@@ -130,13 +130,15 @@ terraform plan -var enabled=false
 
 ## 起動と停止（Actions から）
 
-`.github/workflows/toggle-app.yml` を `workflow_dispatch` で動かす。入力は `enabled`（`true` で起動、`false` で停止）。iOS のショートカットも、このワークフローを GitHub の API で呼ぶ（下の「起動と停止（iOS から）」）。
+`.github/workflows/toggle-app.yml` を `workflow_dispatch` で動かす。入力は `enabled`（`true` で起動、`false` で停止）と `auto_stop`（既定は `false`。自動停止の確認が `true` で呼ぶ。下の「自動停止」）。iOS のショートカットも、このワークフローを GitHub の API で呼ぶ（下の「起動と停止（iOS から）」）。
 
 ワークフローがすること：
 
 1. `terraform plan` を実行し、変わるものを確かめる。変わってよいのは、使うときだけのリソース（ALB、ターゲットグループ、リスナー、リスナールール、ECS サービス、秘密のヘッダーの値）と、ディストリビューションの更新（`/api/*` の付け外し）だけ。ほかに差分があれば、`apply` せずに止まり、差分のあるリソースのアドレスを出す
 2. 起動のときだけ、ECS の単発タスクで `migrate` を実行する。失敗したら起動しない
 3. 1 の `plan` をそのまま `apply` する
+
+自動停止（`auto_stop=true`）のときは、1 の前に、順番が来てからもう一度「使っていないか」を判断する。使っていれば、`plan` をせず、止めずに終わる（下の「自動停止」）。`auto_stop=true` で `enabled=true` を渡すと断る。
 
 ログには結果の 1 行だけを出す（`plan` と `apply` の出力は捨てる）。失敗したときは、失敗したリソースのアドレスと、足りない権限の名前（`not authorized to perform` の部分）だけを出す（`.github/scripts/terraform-failure-hint.sh`）。
 
@@ -212,6 +214,44 @@ gh workflow run toggle-app.yml --ref main -f enabled=false
   ```
 
 - **`terraform apply が失敗した`**：作りかけのリソースが残っていることがある。もう一度同じ `enabled` で動かすか、手元で `apply` する。
+
+### 自動停止
+
+起動しているのに 60 分使っていないときは、自動で止まる（[#54](https://github.com/KentaOsabe-Personal/insta-curator/issues/54)）。止め忘れへの最低限の守りで、ふだんは今までどおり自分で止める。
+
+- `.github/workflows/auto-stop.yml` が、毎時 10 分と 40 分に「使っていないか」を判断する（`.github/scripts/auto-stop-check.sh`）。使っていないときだけ、`toggle-app.yml` を `enabled=false`、`auto_stop=true` で呼ぶ。止める手順は手動の停止と同じ
+- 「使っていない」は、ALB の `RequestCount`（ヘルスチェックは含まない）の直近 60 分の合計が 0 のとき。ECS サービスを作ってから 60 分たっていなければ、0 でも止めない
+- ALB か ECS サービスが無ければ「止めている」として、CloudWatch も読まずにすぐ終わる
+- `toggle-app.yml` の実行の名前は「自動停止」になる。順番が来てからもう一度判断するので、確認のあとに手動で起動していても止めない
+- 確認の実行は `auto-stop.yml` の一覧に出る。`toggle-app.yml` の一覧（ショートカットの「状態」）には、止めるときの「自動停止」だけが出る
+- ログには判断の結果の 1 行（`止めている（ALB が無い）`、`起動して 60 分たっていない（N 分）ので止めない`、`直近 60 分に N 件のリクエストがあるので止めない`、`60 分使っていないので止める`）だけを出す
+- Actions のロールに CloudWatch のメトリクスを読む権限（`cloudwatch:GetMetricStatistics`）が要る。無いと、起動して 60 分たったあとの確認が失敗する（[infra/bootstrap/README.md](../bootstrap/README.md) の「2 回目以降」）
+
+手で試すときは、確認のワークフローを動かす。判断の条件は 30 分ごとのときと同じ。入力はいらない。何も出なければ始まっている
+
+```bash
+gh workflow run auto-stop.yml --ref main
+```
+
+1 分ほどおいてから（終わる前だとログを読めない）、判断の結果の 1 行を見る。`Check usage` のステップの最後の行に、上の 1 行が出る
+
+```bash
+gh run view "$(gh run list --workflow auto-stop.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --log | grep 'Check usage'
+```
+
+`60 分使っていないので止める` と出たら、`toggle-app.yml` の一覧の一番上に「自動停止」が出る。待ち方は「停止」と同じ。
+
+長い時間ずっと動かしておきたい日は、確認のワークフローを無効にする（GitHub の Actions の画面からでもよい）。終わったら有効に戻す。何も出なければ変わっている
+
+```bash
+gh workflow disable auto-stop.yml
+```
+
+```bash
+gh workflow enable auto-stop.yml
+```
+
+GitHub は、リポジトリに 60 日間動きがないと、`schedule` のワークフローを自動で無効にする。無効になると自動では止まらないので、Actions の画面か `gh workflow enable auto-stop.yml` で有効に戻す。
 
 ## 起動と停止（iOS から）
 
