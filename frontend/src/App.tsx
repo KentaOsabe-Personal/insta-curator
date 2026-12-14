@@ -13,7 +13,7 @@ import { extractUntilDone, hasPendingExtraction, withExtraction } from './extrac
 import { runExtractions } from './extractionsApi'
 import { describeFetchState, fetchReducer, initialFetchState } from './fetchState'
 import type { FetchTrigger } from './fetchState'
-import { isAbortError } from './httpClient'
+import { isAbortError, isBackendDownError } from './httpClient'
 import { markTabSeen } from './newPosts'
 import PostFeed from './PostFeed'
 import { listPosts } from './postsApi'
@@ -62,6 +62,8 @@ function storeTabId(tabId: number): void {
 
 export default function App() {
   const [status, setStatus] = useState<AppStatus | null>(null)
+  // 起動時にバックエンドが動いていないと分かったときの一文。空でなければ、本体の代わりにこれだけを出す。
+  const [backendDownMessage, setBackendDownMessage] = useState('')
   const [tabs, setTabs] = useState<Tab[]>([])
   const [selectedTabId, setSelectedTabId] = useState<number | null>(null)
   // 保存一覧を開いているか。記憶せず、次に開いたときは前回のタブの投稿一覧を開く。
@@ -193,6 +195,11 @@ export default function App() {
       try {
         setStatus(await getStatus())
       } catch (error) {
+        // バックエンドが動いていなければ、タブの読み込みと自動取得も失敗するので、一文だけを出して終える。
+        if (isBackendDownError(error)) {
+          setBackendDownMessage(errorMessage(error))
+          return
+        }
         setAccountsError(errorMessage(error))
       }
       try {
@@ -424,6 +431,23 @@ export default function App() {
     if (next) {
       selectTab(next.id)
     }
+  }
+
+  if (backendDownMessage) {
+    return (
+      <div className="min-h-screen">
+        <header className="border-b border-line bg-panel">
+          <div className="mx-auto max-w-6xl px-4 py-3">
+            <h1 className="text-xl font-bold">📌 insta-curator</h1>
+          </div>
+        </header>
+        <main className="mx-auto max-w-6xl px-4 py-6">
+          <p role="alert" className="text-sm text-muted">
+            {backendDownMessage}
+          </p>
+        </main>
+      </div>
+    )
   }
 
   const selectedTab = tabs.find((tab) => tab.id === selectedTabId) ?? null
