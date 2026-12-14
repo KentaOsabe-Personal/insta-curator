@@ -15,9 +15,10 @@
 # 日時の計算は GNU date（ubuntu のランナー）に合わせてある。
 set -u
 
-# infra/app の var.name（ALB とクラスターの名前）と、ECS サービスの名前（ecs.tf の backend_service_name）
+# infra/app の var.name（ALB とクラスターの名前）と、ECS サービスの名前（ecs.tf の backend_service_name）。
+# クラスターの名前は、呼び出し側のジョブの env に ECS_CLUSTER があればそれを使い（toggle-app.yml）、無ければ var.name にする（auto-stop.yml）
 APP_NAME="insta-curator"
-ECS_CLUSTER="$APP_NAME"
+ECS_CLUSTER="${ECS_CLUSTER:-$APP_NAME}"
 ECS_SERVICE="${APP_NAME}-backend"
 WINDOW_MINUTES=60
 

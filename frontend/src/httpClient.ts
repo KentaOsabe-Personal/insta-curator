@@ -18,7 +18,8 @@ export class ApiError extends Error {
   }
 }
 
-const BACKEND_DOWN_MESSAGE = 'バックエンドサービスが起動していないため利用できません'
+/** バックエンドが動いていないときに出す一文。 */
+export const BACKEND_DOWN_MESSAGE = 'バックエンドサービスが起動していないため利用できません'
 // 起動の途中（ALB や CloudFront がまだ転送できない）に返るステータス。
 const BACKEND_STARTING_STATUSES = new Set([502, 503, 504])
 // 本文を JSON として読めなかったことを表す。JSON の `null` と区別する。
