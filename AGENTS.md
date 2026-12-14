@@ -25,7 +25,7 @@ docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 
 バックエンドのテストは MySQL（`db` のコンテナ）の上で動く。テスト用 DB を作れないと言われたら、README の「テスト・チェック」にある権限の付け方を見る。
 
-PR では GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを実行する。
+PR では GitHub Actions（`.github/workflows/ci-*.yml`）が同じチェックを、変わったフォルダの分だけ実行する。ドラフトの PR では動かず、ready にしたときに動く。ドラフトのあいだは手元でチェックを実行する。
 
 ## Agent skills
 
