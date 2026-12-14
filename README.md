@@ -90,7 +90,7 @@ iPhone / PC（ブラウザ）
 
 - インフラは Terraform で作ります。`infra/bootstrap`（state のバケットと GitHub Actions のロール。一度だけ手で `apply`）と `infra/app`（それ以外）の 2 つです。
 - 起動すると ALB、ECS のサービス、CloudFront の `/api/*` を作り、停止すると消します（`infra/app` の変数 `enabled`）。DB、保存画像、フロントは止めても残ります。
-- 止めている間に開くと、画面は出ますが、API が無いのでデータの読み込みがエラーになります。
+- 止めている間（または起動の途中）に開くと、タブや投稿の代わりに「バックエンドサービスが起動していないため利用できません」とだけ出ます。開いたまま止めたあとに保存や更新を押したときも、同じ一文が出ます。
 - 秘密情報（Instagram のトークン、Anthropic の API キー、DB のパスワード、`DJANGO_SECRET_KEY`）は SSM Parameter Store に、Basic 認証の ID とパスワードは CloudFront KeyValueStore に置きます。コードと Terraform の state には書きません。
 - 独自ドメインは取らず、CloudFront のドメイン（`xxxx.cloudfront.net`）で開きます。ドメインは `infra/app` で `terraform output -raw cloudfront_domain` を実行すると分かります。リポジトリが public なので、Issue や PR には貼りません。
 
