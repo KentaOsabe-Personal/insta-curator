@@ -1,0 +1,44 @@
+name: CI (terraform)
+
+# infra/ が変わったときだけ動く。
+# ドラフトの PR では動かさない（ドラフトのあいだは、手元でチェックを実行して進める）。
+# ready にしたときと、ready のあとの push で動く。main への push（マージ後）では動かさない。
+# マージ前の PR で、マージした状態（refs/pull/N/merge）をすでに確かめているため。
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'infra/**'
+      - '.github/workflows/ci-terraform.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - name: Format check
+        run: terraform fmt -check -recursive
+      # AWS には入らない（backend を初期化しない）。plan は public の PR に出さない
+      - name: Validate
+        run: |
+          for dir in */; do
+            echo "::group::${dir}"
+            terraform -chdir="${dir}" init -backend=false -input=false -no-color
+            terraform -chdir="${dir}" validate -no-color
+            echo "::endgroup::"
+          done

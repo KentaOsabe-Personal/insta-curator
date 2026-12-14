@@ -310,7 +310,7 @@ docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
     ```
 - backend: ruff の検出ルールは `backend/pyproject.toml` で設定しています
 - frontend: `npm run check` で ESLint（typescript-eslint の `strictTypeChecked` / `stylisticTypeChecked`）、Prettier、`tsc` の型チェックを実行します
-- `main` への push と PR では、GitHub Actions（`.github/workflows/ci.yml`）が同じチェックを実行します
+- `main` 宛ての PR では、GitHub Actions（`.github/workflows/ci-backend.yml` / `ci-frontend.yml` / `ci-terraform.yml`）が同じチェックを実行します。変わったフォルダの分だけ動きます。ドラフトの PR では動かさず、ready にしたときと、そのあとの push で動きます。マージ後の `main` では動きません
 
 ## 構成メモ
 

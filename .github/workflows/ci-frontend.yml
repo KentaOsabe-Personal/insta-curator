@@ -1,0 +1,40 @@
+name: CI (frontend)
+
+# frontend/ が変わったときだけ動く。
+# ドラフトの PR では動かさない（ドラフトのあいだは、手元でチェックを実行して進める）。
+# ready にしたときと、ready のあとの push で動く。main への push（マージ後）では動かさない。
+# マージ前の PR で、マージした状態（refs/pull/N/merge）をすでに確かめているため。
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/ci-frontend.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Test
+        run: npm test
+      - name: Lint, format check, typecheck
+        run: npm run check
