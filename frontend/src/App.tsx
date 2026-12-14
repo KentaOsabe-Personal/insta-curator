@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   createAccount,
   fetchAccountPosts,
@@ -13,7 +14,7 @@ import { extractUntilDone, hasPendingExtraction, withExtraction } from './extrac
 import { runExtractions } from './extractionsApi'
 import { describeFetchState, fetchReducer, initialFetchState } from './fetchState'
 import type { FetchTrigger } from './fetchState'
-import { isAbortError } from './httpClient'
+import { BACKEND_DOWN_MESSAGE, isAbortError, isBackendDownError } from './httpClient'
 import { markTabSeen } from './newPosts'
 import PostFeed from './PostFeed'
 import { listPosts } from './postsApi'
@@ -62,6 +63,8 @@ function storeTabId(tabId: number): void {
 
 export default function App() {
   const [status, setStatus] = useState<AppStatus | null>(null)
+  // 起動時にバックエンドが動いていないと分かったか。分かったら、本体の代わりに一文だけを出す。
+  const [backendDown, setBackendDown] = useState(false)
   const [tabs, setTabs] = useState<Tab[]>([])
   const [selectedTabId, setSelectedTabId] = useState<number | null>(null)
   // 保存一覧を開いているか。記憶せず、次に開いたときは前回のタブの投稿一覧を開く。
@@ -193,6 +196,11 @@ export default function App() {
       try {
         setStatus(await getStatus())
       } catch (error) {
+        // バックエンドが動いていなければ、タブの読み込みと自動取得も失敗するので、一文だけを出して終える。
+        if (isBackendDownError(error)) {
+          setBackendDown(true)
+          return
+        }
         setAccountsError(errorMessage(error))
       }
       try {
@@ -426,6 +434,19 @@ export default function App() {
     }
   }
 
+  if (backendDown) {
+    return (
+      <div className="min-h-screen">
+        <AppHeader />
+        <main className="mx-auto max-w-6xl px-4 py-6">
+          <p role="alert" className="text-sm text-muted">
+            {BACKEND_DOWN_MESSAGE}
+          </p>
+        </main>
+      </div>
+    )
+  }
+
   const selectedTab = tabs.find((tab) => tab.id === selectedTabId) ?? null
 
   const fetching = fetchState.phase === 'running'
@@ -453,23 +474,17 @@ export default function App() {
 
   return (
     <div className="min-h-screen pb-[calc(3rem+env(safe-area-inset-bottom))] md:pb-0">
-      <header className="border-b border-line bg-panel">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div>
-            <h1 className="text-xl font-bold">📌 insta-curator</h1>
-            <p className="text-sm text-muted">選んだアカウントの投稿だけをまとめて見る</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void runFetch('manual', { tabId: selectedTabId ?? undefined })}
-            disabled={fetching || selectedTabId === null}
-            title="表示中のタブのアカウントを取得します"
-            className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {fetching ? '取得中…' : selectedTab ? `「${selectedTab.name}」を更新` : 'すべて更新'}
-          </button>
-        </div>
-      </header>
+      <AppHeader>
+        <button
+          type="button"
+          onClick={() => void runFetch('manual', { tabId: selectedTabId ?? undefined })}
+          disabled={fetching || selectedTabId === null}
+          title="表示中のタブのアカウントを取得します"
+          className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {fetching ? '取得中…' : selectedTab ? `「${selectedTab.name}」を更新` : 'すべて更新'}
+        </button>
+      </AppHeader>
 
       <TabBar
         tabs={tabs}
@@ -558,5 +573,20 @@ export default function App() {
         )}
       </main>
     </div>
+  )
+}
+
+/** 画面の上のヘッダー。`children` は右側に並べる操作（バックエンドが動いていないときは無い）。 */
+function AppHeader({ children }: { children?: ReactNode }) {
+  return (
+    <header className="border-b border-line bg-panel">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div>
+          <h1 className="text-xl font-bold">📌 insta-curator</h1>
+          <p className="text-sm text-muted">選んだアカウントの投稿だけをまとめて見る</p>
+        </div>
+        {children}
+      </div>
+    </header>
   )
 }

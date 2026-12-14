@@ -90,7 +90,7 @@ iPhone / PC（ブラウザ）
 
 - インフラは Terraform で作ります。`infra/bootstrap`（state のバケットと GitHub Actions のロール。一度だけ手で `apply`）と `infra/app`（それ以外）の 2 つです。
 - 起動すると ALB、ECS のサービス、CloudFront の `/api/*` を作り、停止すると消します（`infra/app` の変数 `enabled`）。DB、保存画像、フロントは止めても残ります。
-- 止めている間に開くと、画面は出ますが、API が無いのでデータの読み込みがエラーになります。
+- 止めている間（または起動の途中）に開くと、タブや投稿の代わりに「バックエンドサービスが起動していないため利用できません」とだけ出ます。開いたまま止めたあとに保存や更新を押したときも、同じ一文が出ます。
 - 秘密情報（Instagram のトークン、Anthropic の API キー、DB のパスワード、`DJANGO_SECRET_KEY`）は SSM Parameter Store に、Basic 認証の ID とパスワードは CloudFront KeyValueStore に置きます。コードと Terraform の state には書きません。
 - 独自ドメインは取らず、CloudFront のドメイン（`xxxx.cloudfront.net`）で開きます。ドメインは `infra/app` で `terraform output -raw cloudfront_domain` を実行すると分かります。リポジトリが public なので、Issue や PR には貼りません。
 
@@ -105,7 +105,8 @@ iPhone / PC（ブラウザ）
 | 起動 | 15〜20 分 | 「状態」で開く Actions の一覧の一番上が「起動」で、緑のチェックが付く |
 | 停止 | 5〜10 分 | 一覧の一番上が「停止」で、緑のチェックが付く |
 
-使い始める少し前に起動しておきます。**止め忘れると 1 日 約 $3.8 かかります**。自動では止まりません（下の「費用の目安」の通知で気づけます）。
+使い始める少し前に起動しておきます。**止め忘れると 1 日 約 $3.8 かかります**。起動して 60 分たち、直近 60 分 API を使っていなければ、30 分ごと（毎時 10 分と 40 分）の確認で自動で止まり、一覧に「自動停止」と出ます（`.github/workflows/auto-stop.yml`。詳しくは [infra/app/README.md](infra/app/README.md) の「自動停止」）。
+長い時間ずっと動かしておきたい日は、GitHub の Actions の画面か `gh workflow disable auto-stop.yml` で確認のワークフローを無効にし、終わったら `gh workflow enable auto-stop.yml` で戻します。リポジトリに 60 日間動きがないと、GitHub がこのワークフローを自動で無効にするので、そのときも自動では止まりません（下の「費用の目安」の通知で気づけます）。
 
 PC からは `gh` で同じワークフローを動かせます。どちらも入力はいらず、何も出なければ始まっています。
 

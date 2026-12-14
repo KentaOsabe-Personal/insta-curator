@@ -1,0 +1,72 @@
+name: Auto stop
+
+# 起動しているのに 60 分使っていない（ALB へのリクエストが無い）ときに、起動・停止のワークフロー（toggle-app.yml）を
+# 「自動停止」として呼ぶ。止め忘れへの最低限の守り（https://github.com/KentaOsabe-Personal/insta-curator/issues/54）。
+# 判断は .github/scripts/auto-stop-check.sh の 1 か所にあり、toggle-app.yml の自動停止でも、順番が来てからもう一度同じ判断をする。
+#
+# - 起動・停止とは別のファイルにする。30 分ごとの実行が、ショートカットの「状態」で開く toggle-app.yml の一覧に並ばないように
+# - 手動（workflow_dispatch）で動かしても、判断の条件は schedule のときと同じ
+# - 一時的に止めるときは、このワークフローを無効にする（gh workflow disable auto-stop.yml）。
+#   schedule は、リポジトリに 60 日間動きがないと GitHub が自動で無効にする
+# - 止めたときの通知は作らない。失敗は GitHub の schedule の失敗のメールで分かる
+#
+# このリポジトリは public なので、Actions のログは誰でも読める。出すのは判断の結果の 1 行だけ
+# （ALB の ARN、アカウント ID、CloudFront のドメインは出さない）。
+# ジョブに environment: を付けない（OIDC の sub が変わり、ロールの信頼ポリシーに合わなくなる）。
+# schedule の実行は既定のブランチ（main）で動くので、main だけを信頼するロールをそのまま引き受けられる。
+on:
+  schedule:
+    # 毎時 10 分と 40 分（UTC。分だけを使うので時差は関係ない）
+    - cron: '10,40 * * * *'
+  workflow_dispatch:
+
+run-name: 自動停止の確認
+
+permissions:
+  contents: read
+  id-token: write
+  # toggle-app.yml を workflow_dispatch で呼ぶ（GITHUB_TOKEN で呼んでも、呼んだ先の実行は始まる）
+  actions: write
+
+# 確認が重なっても困らないが、2 つが同時に「使っていない」と見て 2 回呼ばないように、1 つずつにする
+concurrency:
+  group: auto-stop
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-1
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Check usage
+        id: usage
+        run: bash .github/scripts/auto-stop-check.sh
+
+      # 止める手順（plan で常設のリソースの差分を見て、enabled=false で apply する）は toggle-app.yml にだけある。
+      # GITHUB_TOKEN で呼んだ実行が失敗しても、失敗のメールは届かないことがある（実行したのが github-actions[bot] になるため）。
+      # 前の自動停止が失敗したまま（main と AWS がずれている、など）なら、このワークフローを失敗させて、schedule の失敗のメールで知らせる
+      - name: Request auto stop
+        if: steps.usage.outputs.decision == 'idle'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow toggle-app.yml --limit 1 \
+            --json displayTitle,conclusion --jq '.[0] | "\(.displayTitle)/\(.conclusion)"')"
+          if [ "$last" = "自動停止/failure" ]; then
+            echo "::error::前の自動停止で止まらなかった。toggle-app.yml の「自動停止」の実行を見て直す（infra/app/README.md の「失敗したとき」）"
+            exit 1
+          fi
+          gh workflow run toggle-app.yml --repo "$GITHUB_REPOSITORY" --ref main -f enabled=false -f auto_stop=true
+          echo "起動・停止のワークフローに自動停止を頼んだ"
