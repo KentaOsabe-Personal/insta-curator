@@ -308,6 +308,7 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
 - ALB の常設（起動を 1〜2 分にしたくなったら検討する。月 約 $23 増える）
 - 自動での停止
 - 止めている間の「停止中」の表示
+  - [#54](https://github.com/KentaOsabe-Personal/insta-curator/issues/54) で、一文だけを出すようにした
 - Cognito などでのログイン（Basic 認証で足りなくなったら検討する）
 - 複数タスクでの冗長化、Multi-AZ の Aurora
 - 本番とは別の検証環境
