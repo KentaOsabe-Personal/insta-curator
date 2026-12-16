@@ -201,7 +201,7 @@ public のリポジトリでは、Actions のログを誰でも読める。`terr
 
 ### アクセスの制限
 
-- **CloudFront Functions の viewer request で Basic 認証をかける**。フロント（S3）と `/api/*` の両方のビヘイビアに付け、`Authorization` ヘッダーが合わなければ 401 と `WWW-Authenticate` を返す。アプリのコードは変えない。
+- **CloudFront Functions の viewer request で Basic 認証をかける**。フロント（S3）と `/api/*` の両方のビヘイビアに付け、`Authorization` ヘッダーが合わなければ 401 と `WWW-Authenticate` を返す。サイトのアイコン（置いていない）だけは、認証を求めず 404 を返す。アプリのコードは変えない。
 - **ID とパスワードは CloudFront KeyValueStore に置く**。Terraform のコードと state には書かず、値は CLI で一度だけ入れる。パスワードは長いランダムな文字列にする。
 - IP 制限はしない。外出先のモバイル回線で IP が変わっても、そのまま使える。
 - 止めている間は API がないので、誰も操作できない。起動中に操作できるのは、ID とパスワードを知っている人だけになる。
