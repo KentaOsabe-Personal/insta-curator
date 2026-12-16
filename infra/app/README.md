@@ -14,7 +14,7 @@ AWS で使うときだけ動かすためのルートモジュール（[計画](.
 | `vpc.tf` | VPC（2 AZ）、パブリックサブネットと DB 用のプライベートサブネット、S3 のゲートウェイエンドポイント、ECS のタスクと Aurora のセキュリティグループ。NAT Gateway は使わない |
 | `s3.tf` | フロントのバケット（CloudFront から OAC で読む）、保存画像のバケット（バージョニングあり、`prevent_destroy`）。どちらも非公開、HTTPS のみ |
 | `cloudfront.tf` | ディストリビューション（フロントは常に、`/api/*` は使うときだけ）、Basic 認証の CloudFront Functions と KeyValueStore |
-| `functions/basic_auth.js` | Basic 認証の関数。KeyValueStore のキー `basic-auth` と照らし合わせる。キーが無いときはだれも通さない。通したリクエストからは `Authorization` ヘッダーを消す（ALB へは HTTP で送るため） |
+| `functions/basic_auth.js` | Basic 認証の関数。KeyValueStore のキー `basic-auth` と照らし合わせる。キーが無いときはだれも通さない。通したリクエストからは `Authorization` ヘッダーを消す（ALB へは HTTP で送るため）。サイトのアイコン（`/favicon.ico` と `/apple-touch-icon*.png`）には認証を求めず 404 を返す（Safari が認証なしで取りに来るため） |
 | `ecr.tf` | バックエンドのイメージのリポジトリ、タスクのロググループ |
 | `aurora.tf` | Aurora MySQL 8.4 Serverless v2（最小 0 ACU、300 秒で自動停止）。`deletion_protection` あり |
 | `secrets.tf` | SSM Parameter Store の秘密情報（`/insta-curator/<環境変数の名前>`） |
