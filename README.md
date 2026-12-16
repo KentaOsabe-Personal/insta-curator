@@ -151,7 +151,7 @@ gh workflow run deploy.yml --ref main
 | Instagram の長期トークン（`IG_ACCESS_TOKEN`） | 約 60 日。期限まで 7 日以内になると、画面の上に警告が出る | 下の手順で SSM に入れる |
 | Anthropic の API キー（`ANTHROPIC_API_KEY`） | キーを作ったときに決めたもの | 下の手順で SSM に入れる |
 | iPhone のショートカットの GitHub のトークン | 90 日。近づくと GitHub からメールが来る | GitHub で「Regenerate token」を押して、ショートカットに貼り直す（[infra/app/README.md](infra/app/README.md) の「トークンを更新する」） |
-| Basic 認証の ID とパスワード | なし | 漏れたかもしれないときに、KeyValueStore の値を入れ直す（[infra/app/README.md](infra/app/README.md) の「最初の apply」の手順 3） |
+| Basic 認証の ID とパスワード | なし | 漏れたかもしれないときや iPhone をなくしたときに、KeyValueStore の値を入れ直す。渡したログインの Cookie も無効になる（[infra/app/README.md](infra/app/README.md) の「最初の apply」の手順 3） |
 
 Instagram のトークンと Anthropic のキーは、ローカルの `.env` と同じ値を使います。新しい値を `.env` に書いてから、次のコマンドで SSM に入れます。リポジトリのルートで実行し、入力はいらず、値は画面に出しません。`IG_ACCESS_TOKEN: 入れた` と出れば成功です（Anthropic のキーのときは、1 行目を `name=ANTHROPIC_API_KEY` にします）。
 
