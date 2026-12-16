@@ -68,8 +68,8 @@ resource "aws_cloudfront_distribution" "main" {
       origin_id   = local.api_origin_id
       domain_name = origin.value.dns_name
 
-      # ドメインを取らないので ALB に合う証明書がなく、HTTP で送る。Basic 認証の Authorization ヘッダーは
-      # 関数で消してから送る（functions/basic_auth.js）
+      # ドメインを取らないので ALB に合う証明書がなく、HTTP で送る。Basic 認証の Authorization ヘッダーと
+      # ログインの Cookie は、関数で消してから送る（functions/basic_auth.js）
       custom_origin_config {
         http_port              = 80
         https_port             = 443

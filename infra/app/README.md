@@ -14,7 +14,7 @@ AWS で使うときだけ動かすためのルートモジュール（[計画](.
 | `vpc.tf` | VPC（2 AZ）、パブリックサブネットと DB 用のプライベートサブネット、S3 のゲートウェイエンドポイント、ECS のタスクと Aurora のセキュリティグループ。NAT Gateway は使わない |
 | `s3.tf` | フロントのバケット（CloudFront から OAC で読む）、保存画像のバケット（バージョニングあり、`prevent_destroy`）。どちらも非公開、HTTPS のみ |
 | `cloudfront.tf` | ディストリビューション（フロントは常に、`/api/*` は使うときだけ）、Basic 認証の CloudFront Functions と KeyValueStore |
-| `functions/basic_auth.js` | Basic 認証の関数。KeyValueStore のキー `basic-auth` と照らし合わせる。キーが無いときはだれも通さない。通したリクエストからは `Authorization` ヘッダーを消す（ALB へは HTTP で送るため）。サイトのアイコン（`/favicon.ico` と `/apple-touch-icon*.png`）には認証を求めず 404 を返す（Safari が認証なしで取りに来るため） |
+| `functions/basic_auth.js` | Basic 認証の関数。KeyValueStore のキー `basic-auth` と照らし合わせる。キーが無いときはだれも通さない。認証に通って `/` を開くと、1 年有効な署名付きの Cookie（`insta_curator_auth`）を渡し、次からは Cookie だけでも通す。通したリクエストからは `Authorization` ヘッダーとこの Cookie を消す（ALB へは HTTP で送るため）。サイトのアイコン（`/favicon.ico` と `/apple-touch-icon*.png`）には認証を求めず 404 を返す（Safari が認証なしで取りに来るため） |
 | `ecr.tf` | バックエンドのイメージのリポジトリ、タスクのロググループ |
 | `aurora.tf` | Aurora MySQL 8.4 Serverless v2（最小 0 ACU、300 秒で自動停止）。`deletion_protection` あり |
 | `secrets.tf` | SSM Parameter Store の秘密情報（`/insta-curator/<環境変数の名前>`） |
@@ -72,7 +72,7 @@ export AWS_PROFILE=insta-curator
    terraform apply -var enabled=false
    ```
 
-3. Basic 認証の ID とパスワードを KeyValueStore に入れる。ID とパスワードは自分で決める（パスワードは長めにする）。`Password:` と出たら打つか貼り付けて Enter。最後に `curl` で認証が通ることを確かめる（フロントのバケットはまだ空なので、通ると `403` になる）
+3. Basic 認証の ID とパスワードを KeyValueStore に入れる。ID とパスワードは自分で決める（パスワードは長めにする）。`Password:` と出たら打つか貼り付けて Enter。最後に `curl` で認証が通ることを確かめる（通ると、Cookie を渡して開き直させるので `302` になる。通らなければ `401`）
 
    ```bash
    BASIC_USER=<ID>
@@ -87,7 +87,7 @@ export AWS_PROFILE=insta-curator
    unset BASIC_PASSWORD
    ```
 
-   3 行目の `sed` は、貼り付けたときにターミナルが前後に付ける制御文字（bracketed paste）を取り除く。これが値に入ると認証が通らない。値を変えるときも同じ手順でよい（`put-key` は上書きする）。
+   3 行目の `sed` は、貼り付けたときにターミナルが前後に付ける制御文字（bracketed paste）を取り除く。これが値に入ると認証が通らない。値を変えるときも同じ手順でよい（`put-key` は上書きする）。値を変えると、渡したログインの Cookie もすべて無効になるので、iPhone では下の「iPhone のホーム画面にアプリとして置く」をやり直す。
 
 4. Instagram と Anthropic の値を、ローカルの `.env` から SSM に入れる。入力はいらない（`.env` から自動で読む）。値は画面に出さず、終わると `IG_USER_ID: 入れた` のように 3 行出る（`.env` の値は引用符なしで書いてある前提）
 
@@ -434,7 +434,24 @@ terraform apply -var enabled=true
    - アカウントを足して投稿を取得できる。場所の抽出が動く
    - 動画が再生できる（動画の Range のリクエストも認証が通る）
    - 投稿を保存でき、保存した画像が表示される
-   - ホーム画面に追加しても使える
+   - ホーム画面に追加しても使える（下の「iPhone のホーム画面にアプリとして置く」）
+
+### iPhone のホーム画面にアプリとして置く
+
+アプリとして開くと、パスワードマネージャーで Basic 認証に入力できない。iOS 17.2 以降は、追加するときに Safari の Cookie をアプリへコピーするので、先に Safari でログインしておく。
+
+最初の一度と、`functions/basic_auth.js` を変えて `apply` したあとは、先に Mac で Cookie が渡ることを確かめる。`Enter host password` と出たら Basic 認証のパスワードを打つ。`HTTP/2 302` と `set-cookie: insta_curator_auth=…` の 2 行が出れば成功（Cookie の値は表示しない）。`302` だけで `set-cookie` が無いと、ブラウザーでは開き直しを繰り返して画面が出ない
+
+   ```bash
+   curl -s -D - -o /dev/null -u <ID> "https://$(terraform output -raw cloudfront_domain)/" | grep -iE '^(HTTP|set-cookie)' | sed 's/auth=.*/auth=…/'
+   ```
+
+1. 前に置いたアイコンがあれば、ホーム画面から消す
+2. Safari で `https://<cloudfront_domain>/` を開き、ID とパスワードを入れてログインする
+3. 「共有」→「ホーム画面に追加」→「Webアプリとして開く」を有効にして追加する
+4. 置いたアイコンから開く。ID とパスワードを聞かれずに画面が出れば成功
+
+コピーされるのは追加したときの 1 回だけ。1 年たって Cookie の期限が切れたときと、Basic 認証の値を変えたときは、1 からやり直す。
 
 ### 停止
 
