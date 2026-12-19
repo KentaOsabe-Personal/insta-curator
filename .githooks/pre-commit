@@ -1,0 +1,22 @@
+#!/bin/sh
+# コミットする差分に機密情報が混ざっていたら、コミットを止める。
+# 有効にする（クローンごとに 1 回）: git config core.hooksPath .githooks
+# -v は付けない。Betterleaks の v2 では、見つけた値を提供元の API に送って確かめる指定になる。
+set -eu
+
+if ! command -v betterleaks > /dev/null 2>&1; then
+  echo "betterleaks がないので、機密情報を調べられません。brew install betterleaks で入れてください。" >&2
+  exit 1
+fi
+
+# 差分を先に取り出す。パイプでつなぐと、git diff の失敗に気づけない
+diff_file="$(mktemp)"
+trap 'rm -f "$diff_file"' EXIT
+git diff --cached --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ > "$diff_file"
+
+if ! betterleaks stdin --git-diff --redact --validate=false --analyze=false \
+  --config "$(git rev-parse --show-toplevel)/.betterleaks.toml" < "$diff_file"; then
+  echo "機密情報らしい値が見つかったか、検査に失敗したので、コミットを止めました。" >&2
+  echo "ダミーの値なら .betterleaks.toml の除外に足してください。" >&2
+  exit 1
+fi

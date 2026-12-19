@@ -69,7 +69,9 @@ resource "aws_lb_listener" "http" {
 
   load_balancer_arn = aws_lb.main[0].arn
   port              = 80
-  protocol          = "HTTP"
+  # ドメインを取らず、ALB に合う証明書がないので HTTP で受ける（cloudfront.tf の custom_origin_config を参照）
+  # nosemgrep: terraform.aws.security.insecure-load-balancer-tls-version.insecure-load-balancer-tls-version
+  protocol = "HTTP"
 
   default_action {
     type = "fixed-response"

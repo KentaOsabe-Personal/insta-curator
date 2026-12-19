@@ -22,6 +22,8 @@ RUN pip install --no-cache-dir -r requirements-dev.txt
 COPY . .
 
 EXPOSE 8000
+# 開発用で、公開しない。本番用の prod は app のユーザーで動かす
+# nosemgrep: dockerfile.security.missing-user.missing-user
 CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
 
 # prod: AWS の ECS で動かす本番用のイメージ。ARM（Graviton）向けにビルドする。
