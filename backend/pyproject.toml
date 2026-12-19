@@ -1,6 +1,6 @@
 [tool.ruff]
-required-version = "==0.16.10"
-target-version = "py314"
+required-version = "==0.17.7"
+target-version = "py315"
 line-length = 100
 
 [tool.ruff.lint]

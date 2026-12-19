@@ -5,7 +5,7 @@ Instagram で自分が選んだアカウントの投稿だけを集めて、一�
 | Service  | Stack                                     | Port（ホスト）   |
 | -------- | ----------------------------------------- | ---------------- |
 | frontend | React 19 + TypeScript + Vite + Tailwind 4 | 127.0.0.1:5180   |
-| backend  | Python 3.14 / Django 6 + DRF              | 127.0.0.1:8080   |
+| backend  | Python 3.15 / Django 6.1 + DRF            | 127.0.0.1:8080   |
 | db       | MySQL 8.4                                 | 127.0.0.1:3308   |
 
 使い方は 2 つあります。

@@ -59,7 +59,8 @@ services:
         condition: service_healthy
 
   db:
-    image: mysql:8.4
+    # CI（.github/workflows/ci-backend.yml）と同じものにそろえる。
+    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
     ports:
       - "127.0.0.1:3308:3306"
     environment:
@@ -81,7 +82,7 @@ services:
   # スマホから使うときだけ起動する: docker compose --profile mobile up
   # 認証なしで公開されるため、使い終わったら止める。
   ngrok:
-    image: ngrok/ngrok:3.39.9-alpine
+    image: ngrok/ngrok:3.39.9-alpine@sha256:7d80b330804a033b25f0d69b4c08bdb45fdf88e12c236424a26a43450a106e02
     profiles: ["mobile"]
     command:
       - http
