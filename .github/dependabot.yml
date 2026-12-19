@@ -1,0 +1,51 @@
+# SHA-256 で固定した Docker イメージの更新の PR を、Dependabot に出させる。
+# 固定すると OS の修正も自動では入らなくなるため。タグと SHA-256 を一緒に書き換えた PR が届く。
+#
+# - 週に 1 回調べ、Dockerfile と compose.yaml で 1 つずつの PR にまとめる
+# - 公開から 7 日たっていない版は出さない（cooldown）
+# - 系統を変える更新（Python 3.15 → 3.16、MySQL 8.4 → 9.7 など）は出さない。手で上げる
+# - ワークフローの中のイメージ（ci-security.yml の Betterleaks と Semgrep）は、Dependabot が対応していない。手で上げる
+#
+# Python と npm のライブラリは、ここでは対象にしない（脆弱性の通知で気づく）。
+version: 2
+updates:
+  # backend の Dockerfile は、本番のイメージ。マージすると AWS へデプロイされる
+  - package-ecosystem: docker
+    directories:
+      - /backend
+      - /frontend
+    schedule:
+      interval: weekly
+      day: saturday
+      time: '09:00'
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      dockerfile:
+        patterns: ['*']
+    ignore:
+      - dependency-name: python
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      # Node.js の LTS は、修正もマイナーで出るので、メジャーだけを止める
+      - dependency-name: node
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+      time: '09:00'
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    groups:
+      compose:
+        patterns: ['*']
+    ignore:
+      # Aurora MySQL に合わせて 8.4 のままにする
+      - dependency-name: mysql
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: ngrok/ngrok
+        update-types: ['version-update:semver-major']
