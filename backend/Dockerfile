@@ -1,5 +1,6 @@
 # base: 本番と開発に共通の部分。mysqlclient のビルドに必要なものを入れる。
-FROM python:3.15-slim AS base
+# 同じタグでも中身は差し替わるので、SHA-256 で固定する。上げるときは、タグと一緒に書き換える。
+FROM python:3.15.3-slim@sha256:0a41d7ddcf80fe0a01c788863258a6694f6dfe0d642560c6600931e5770dc600 AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
