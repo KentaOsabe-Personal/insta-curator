@@ -59,7 +59,7 @@ services:
         condition: service_healthy
 
   db:
-    # CI（.github/workflows/ci-backend.yml）と同じものにそろえる。
+    # CI（.github/workflows/ci-backend.yml）のテストも、この db を使う。
     image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
     ports:
       - "127.0.0.1:3308:3306"
@@ -73,7 +73,8 @@ services:
       # 初回の初期化（ボリュームが空のとき）だけ実行される。テスト用 DB を作る権限を付ける。
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$${MYSQL_ROOT_PASSWORD}"]
+      # 初回の初期化中の一時サーバーは TCP を受けないので、TCP で確かめて初期化の完了を待つ。
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$${MYSQL_ROOT_PASSWORD}"]
       interval: 5s
       timeout: 5s
       retries: 20
