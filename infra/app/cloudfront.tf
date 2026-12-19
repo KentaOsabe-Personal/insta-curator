@@ -46,6 +46,8 @@ locals {
   api_origin_id      = "api"
 }
 
+# デフォルトの証明書では、TLS の最低バージョンを選べない（選ぶには独自のドメインが要る）
+# nosemgrep: terraform.aws.security.aws-cloudfront-insecure-tls.aws-insecure-cloudfront-distribution-tls-version
 resource "aws_cloudfront_distribution" "main" {
   enabled             = true
   comment             = var.name

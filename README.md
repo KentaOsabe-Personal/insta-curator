@@ -312,6 +312,30 @@ docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 - frontend: `npm run check` で ESLint（typescript-eslint の `strictTypeChecked` / `stylisticTypeChecked`）、Prettier、`tsc` の型チェックを実行します
 - `main` 宛ての PR では、GitHub Actions（`.github/workflows/ci-backend.yml` / `ci-frontend.yml` / `ci-terraform.yml`）が同じチェックを実行します。変わったフォルダの分だけ動きます。ドラフトの PR では動かさず、ready にしたときと、そのあとの push で動きます。マージ後の `main` では動きません
 
+### 機密情報と脆弱性のチェック
+
+`main` 宛ての PR では、`.github/workflows/ci-security.yml` も動きます。どのフォルダの変更でも動きます。
+
+| ジョブ | 見るもの | ドラフトの PR |
+|---|---|---|
+| `secrets`（Betterleaks） | git の履歴に混ざった API キーやパスワード | 動く（push した時点で公開されるため） |
+| `iac`（Semgrep） | Terraform と Dockerfile の危険な設定 | 動かない |
+| `dependencies`（dependency-review） | PR で足したライブラリの、重大度 high 以上の脆弱性 | 動かない |
+
+`secrets` が見つけたときには、その値はもう公開されています。値を無効にして作り直してください。push の前に止めるには、コミット前のフックを入れます（クローンごとに 1 回）。
+
+```bash
+brew install betterleaks
+```
+
+```bash
+git config core.hooksPath .githooks
+```
+
+- テスト用のダミーの値が見つかったときは、`.betterleaks.toml` の除外に足します
+- Semgrep の指摘が意図した設計のときは、その行の上に理由と `nosemgrep: ルールの ID` を書きます
+- ツールを選んだ理由は [Gitleaks と Semgrep の調査](docs/research/gitleaks-semgrep.md) にあります
+
 ## 構成メモ
 
 - `backend/instagram/gateway.py`: Graph API との境界。アクセストークンや httpx の例外を外に出しません。トークン未設定時は `FakeGateway` を使います。

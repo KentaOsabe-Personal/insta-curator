@@ -1,0 +1,64 @@
+name: CI (security)
+
+# 機密情報の漏洩と、脆弱性を調べる。どのフォルダの変更でも動かす（paths で絞らない）。
+# - secrets: Betterleaks。push した時点で公開されるので、ドラフトの PR でも動かす。
+#   見つかったときは、もう公開されている。値を無効にして作り直す。push の前に止めるのは .githooks/pre-commit
+# - iac: Semgrep。Terraform と Dockerfile だけを見る。Python、TypeScript、ワークフローは CodeQL で見る
+# - dependencies: PR で足したライブラリに、既知の脆弱性がないかを見る（リポジトリの Dependency graph が要る）
+#
+# このリポジトリは public なので、Actions のログは誰でも読める。見つけた値は --redact で伏せる。
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 途中のコミットで消した値も見つけるため、履歴をすべて取る
+          fetch-depth: 0
+          persist-credentials: false
+      # --revision がないと、ほかのブランチまで調べて、関係のない PR が失敗する。
+      # -v は付けない。v2 では、見つけた値を提供元の API に送って確かめる指定になる。
+      # safe.directory は、コンテナの中と持ち主が違うフォルダを git に読ませるため
+      - name: Scan git history
+        run: >-
+          docker run --rm --network none -v "$PWD:/src:ro" -w /src
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/src
+          ghcr.io/betterleaks/betterleaks:v2.0.3@sha256:71cbc4c4a4e5778ee99f178c0ddd1cfd5c7df2619c95b159fe3514e0dab27cf3
+          git . --revision=HEAD --redact --validate=false --analyze=false --config .betterleaks.toml
+
+  iac:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # 意図した設計への指摘は、その行の上に「nosemgrep: ルールの ID」と理由を書いて除く
+      - name: Scan Terraform and Dockerfile
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" -w /src
+          semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+          semgrep scan --error --metrics off --config p/terraform --config p/dockerfile
+
+  dependencies:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high

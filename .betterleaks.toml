@@ -1,0 +1,11 @@
+# Betterleaks（機密情報の検出）の設定。CI（.github/workflows/ci-security.yml）とコミット前のフック（.githooks/pre-commit）で使う。
+# 既定のルールをそのまま使い、公開してよいダミー値だけを除く。本物の値はここに書かず、無効にして作り直す。
+
+# 除外は値の完全一致で書く。ファイル単位で除くと、同じファイルに本物が入っても気づけない。
+# - insta_curator_password、root_password: ローカルと CI のテスト用 MySQL の既定値（compose.yaml）
+filter = '''
+finding["secret"] in ["insta_curator_password", "root_password"]
+'''
+
+[extend]
+useDefault = true

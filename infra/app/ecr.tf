@@ -1,4 +1,5 @@
 # バックエンドのイメージ。デプロイ（ステップ 4）で latest を上書きし、次に起動したタスクがそれを使う。
+# nosemgrep: terraform.aws.security.aws-ecr-mutable-image-tags.aws-ecr-mutable-image-tags
 resource "aws_ecr_repository" "backend" {
   name                 = "${var.name}-backend"
   image_tag_mutability = "MUTABLE"
