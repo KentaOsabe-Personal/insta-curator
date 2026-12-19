@@ -1,5 +1,5 @@
 # base: 本番と開発に共通の部分。mysqlclient のビルドに必要なものを入れる。
-FROM python:3.14-slim AS base
+FROM python:3.15-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
