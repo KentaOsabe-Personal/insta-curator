@@ -1,6 +1,6 @@
 name: CI (backend)
 
-# backend/ と、テスト用 DB の権限を付けるスクリプト（db/init/）が変わったときだけ動く。
+# backend/ と、テストに使う DB（compose.yaml と db/init/）が変わったときだけ動く。
 # ドラフトの PR では動かさない（ドラフトのあいだは、手元でチェックを実行して進める）。
 # ready にしたときと、ready のあとの push で動く。main への push（マージ後）では動かさない。
 # マージ前の PR で、マージした状態（refs/pull/N/merge）をすでに確かめているため。
@@ -10,6 +10,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'backend/**'
+      - 'compose.yaml'
       - 'db/init/**'
       - '.github/workflows/ci-backend.yml'
 
@@ -27,39 +28,22 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    # テストは本番と同じ MySQL で動かす。値は compose.yaml の既定値に合わせる。
+    # 値は compose.yaml の既定値に合わせる。
     env:
       MYSQL_HOST: 127.0.0.1
-      MYSQL_PORT: 3306
+      MYSQL_PORT: 3308
       MYSQL_DATABASE: insta_curator
       MYSQL_USER: insta_curator
       MYSQL_PASSWORD: insta_curator_password
-      MYSQL_ROOT_PASSWORD: root_password
-    services:
-      db:
-        # compose.yaml と同じものにそろえる
-        image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
-        ports:
-          - 3306:3306
-        env:
-          MYSQL_DATABASE: insta_curator
-          MYSQL_USER: insta_curator
-          MYSQL_PASSWORD: insta_curator_password
-          MYSQL_ROOT_PASSWORD: root_password
-        # 初期化中の一時サーバーは TCP を受けないので、TCP で確かめて初期化の完了を待つ
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -proot_password"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
-          --health-start-period=20s
     steps:
       - uses: actions/checkout@v7
-      - name: Install MySQL client and headers
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y default-mysql-client default-libmysqlclient-dev pkg-config
-      # サービスコンテナには初期化スクリプトをマウントできないため、ローカルの初回初期化と同じスクリプトをここで実行する
-      - name: Grant test database privileges
-        run: sh ../db/init/grant-test-databases.sh
+      # テストは本番と同じ MySQL で動かす。compose の db を使い、イメージの指定を 1 か所にする
+      # （Dependabot は、ワークフローの services のイメージを更新しない）。
+      # テスト用 DB の権限も、ローカルの初回初期化と同じように付く
+      - name: Start MySQL
+        run: docker compose up --detach --wait db
+      - name: Install MySQL headers
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y default-libmysqlclient-dev pkg-config
       - uses: actions/setup-python@v7
         with:
           python-version: '3.15'

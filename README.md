@@ -311,6 +311,7 @@ docker compose run --rm --no-deps frontend sh -c "npm test && npm run check"
 - backend: ruff の検出ルールは `backend/pyproject.toml` で設定しています
 - frontend: `npm run check` で ESLint（typescript-eslint の `strictTypeChecked` / `stylisticTypeChecked`）、Prettier、`tsc` の型チェックを実行します
 - `main` 宛ての PR では、GitHub Actions（`.github/workflows/ci-backend.yml` / `ci-frontend.yml` / `ci-terraform.yml`）が同じチェックを実行します。変わったフォルダの分だけ動きます。ドラフトの PR では動かさず、ready にしたときと、そのあとの push で動きます。マージ後の `main` では動きません
+- Docker イメージは SHA-256 で固定しています。更新は、Dependabot が毎週土曜に PR を出します（`.github/dependabot.yml`）。Python と MySQL のマイナー以上、Node.js と ngrok のメジャーの更新と、`.github/workflows/ci-security.yml` の中のイメージは対象外なので、手で上げます
 
 ### 機密情報と脆弱性のチェック
 
