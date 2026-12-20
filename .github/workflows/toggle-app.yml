@@ -1,6 +1,6 @@
 name: Toggle app
 
-# 使うときだけのリソース（ALB、ECS サービス、CloudFront の /api/*）を作る・消す（docs/plan/aws-on-demand.md）。
+# 使うときだけのリソース（ALB、ECS サービス、CloudFront の /api/*）を作る・消す（ADR 0003）。
 # iOS のショートカットから workflow_dispatch の API で呼ぶ。enabled=true で起動、false で停止。
 # 自動停止の確認（.github/workflows/auto-stop.yml）も、使っていないときに auto_stop=true、enabled=false で呼ぶ。
 # 起動のときは、先に ECS の単発タスクで migrate を実行してから、apply する。

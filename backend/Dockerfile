@@ -28,7 +28,7 @@ EXPOSE 8000
 CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
 
 # prod: AWS の ECS で動かす本番用のイメージ。ARM（Graviton）向けにビルドする。
-# migrate は起動時に実行せず、起動のたびに単発のタスクで実行する（docs/plan/aws-on-demand.md）。
+# migrate は起動時に実行せず、起動のたびに単発のタスクで実行する（.github/workflows/toggle-app.yml）。
 FROM base AS prod
 
 ENV DJANGO_DEBUG=false

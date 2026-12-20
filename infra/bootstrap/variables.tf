@@ -29,7 +29,7 @@ variable "github_branch" {
 }
 
 variable "app_state_key_prefix" {
-  description = "Actions のロールが読み書きしてよい state のキーの接頭辞（ステップ 3 以降のルートモジュール用）"
+  description = "Actions のロールが読み書きしてよい state のキーの接頭辞（infra/app 用）"
   type        = string
   default     = "app/"
 }

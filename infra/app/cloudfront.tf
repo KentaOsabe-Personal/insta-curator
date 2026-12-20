@@ -77,8 +77,11 @@ resource "aws_cloudfront_distribution" "main" {
         https_port             = 443
         origin_protocol_policy = "http-only"
         origin_ssl_protocols   = ["TLSv1.2"]
-        # 上限（申請なしで 120 秒）にする。抽出（/api/extractions/run）は最大 10 件を同期で抽出するので、
-        # これでも足りないことがある（docs/plan/aws-on-demand.md の「リスク」）
+        # 上限（申請なしで 120 秒）にする。これでも足りないおそれのある API が 2 つある。
+        # - /api/extractions/run：最大 10 件を同期で抽出する（1 件 30 秒までなので、最悪で約 300 秒）
+        # - POST /api/saved：画像（カルーセルは子メディアも全部）をダウンロードしてから返す
+        # 超えると CloudFront が 504 を返すが、バックエンドの処理は最後まで続く。
+        # 困るようになったら、上限の引き上げを申請するか、1 回の処理を小さくする
         origin_read_timeout = 120
       }
 

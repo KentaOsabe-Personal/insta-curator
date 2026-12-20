@@ -54,7 +54,7 @@ resource "aws_iam_role" "github_actions" {
   max_session_duration = 3600
 }
 
-# state の読み書き。ステップ 3〜6 でリソースが増えるたびに、必要な権限をこのファイルに足す。
+# state の読み書き。infra/app のリソースが増えるたびに、必要な権限をこのファイルに足す。
 # bootstrap の state（このロール自身の定義）には触らせない。
 data "aws_iam_policy_document" "github_actions_tfstate" {
   # 一覧で見えるのはキーの名前だけ。init がワークスペースを探すときの接頭辞に左右されないよう、条件は付けない
@@ -82,7 +82,7 @@ resource "aws_iam_role_policy" "github_actions_tfstate" {
   policy = data.aws_iam_policy_document.github_actions_tfstate.json
 }
 
-# infra/app の常設のリソース（ステップ 3）を読む権限。起動・停止の apply は state にあるリソースを
+# infra/app の常設のリソースを読む権限。起動・停止の apply は state にあるリソースを
 # すべて読み直すので要る。常設のリソースの設定を変えるのは手元からの apply だけなので、設定の書き込みは付けない。
 # Describe と List の多くはリソースを絞れないので "*" にする。
 data "aws_iam_policy_document" "github_actions_read_app" {
@@ -105,7 +105,7 @@ data "aws_iam_policy_document" "github_actions_read_app" {
       "ssm:DescribeParameters",
       "budgets:ViewBudget",
       "budgets:ListTagsForResource",
-      # ステップ 5 の ECS（クラスター、タスク定義、サービス）と ALB
+      # ECS（クラスター、タスク定義、サービス）と ALB
       "ecs:Describe*",
       "ecs:List*",
       "elasticloadbalancing:Describe*",
@@ -124,7 +124,7 @@ data "aws_iam_policy_document" "github_actions_read_app" {
     resources = ["*"]
   }
 
-  # ECS のタスクの 2 つのロール（ステップ 5）の設定を読む
+  # ECS のタスクの 2 つのロールの設定を読む
   statement {
     sid = "ReadAppEcsRoles"
     actions = [
@@ -173,7 +173,7 @@ resource "aws_iam_role_policy" "github_actions_read_app" {
   policy = data.aws_iam_policy_document.github_actions_read_app.json
 }
 
-# デプロイ（ステップ 4）で中身を書き込む権限。イメージの push、フロントのビルドの同期、
+# デプロイ（.github/workflows/deploy.yml）で中身を書き込む権限。イメージの push、フロントのビルドの同期、
 # CloudFront のキャッシュの消去、起動中の ECS のサービスの入れ替えだけで、リソースの設定は変えられない
 # （設定を変えるのは手元からの apply だけ）。
 data "aws_iam_policy_document" "github_actions_deploy" {
@@ -216,7 +216,7 @@ data "aws_iam_policy_document" "github_actions_deploy" {
     resources = ["arn:aws:cloudfront::*:distribution/*"]
   }
 
-  # 起動中なら、同じタスク定義のままタスクを入れ替えて、latest のイメージを取り直させる（ステップ 5）
+  # 起動中なら、同じタスク定義のままタスクを入れ替えて、latest のイメージを取り直させる
   statement {
     sid = "RedeployBackendService"
     actions = [
@@ -233,13 +233,13 @@ resource "aws_iam_role_policy" "github_actions_deploy" {
   policy = data.aws_iam_policy_document.github_actions_deploy.json
 }
 
-# 起動・停止（ステップ 6 のワークフローの terraform apply -var enabled=...）で、使うときだけのリソースを
-# 作って消す権限（ステップ 5）。対象は infra/app の on_demand.tf のリソースだけ。
+# 起動・停止（.github/workflows/toggle-app.yml の terraform apply -var enabled=...）で、使うときだけのリソースを
+# 作って消す権限。対象は infra/app の on_demand.tf のリソースだけ。
 # - ALB、ターゲットグループ、リスナー、リスナールール（名前で絞る）
 # - ECS のサービス（タスク定義とクラスターは常設で、手元の apply でだけ変える）
 # - CloudFront のディストリビューションの更新：常設のリソースの設定を書き換える唯一の例外。
 #   /api/* のオリジンとビヘイビアを付け外しするのに要る。ID はランダムで bootstrap から分からないので絞らない
-# - migrate の単発タスクを動かす（ステップ 6）
+# - migrate の単発タスクを動かす
 # IAM のロールは作れない。PassRole で、常設の 2 つのロールを ECS のタスクに渡すことだけができる。
 data "aws_iam_policy_document" "github_actions_toggle" {
   statement {
@@ -281,7 +281,7 @@ data "aws_iam_policy_document" "github_actions_toggle" {
     resources = [local.app_ecs_service_arn]
   }
 
-  # 起動のたびに、ECS の単発タスクで migrate を実行する（ステップ 6）。常設のタスク定義を、常設のクラスターでだけ動かせる。
+  # 起動のたびに、ECS の単発タスクで migrate を実行する。常設のタスク定義を、常設のクラスターでだけ動かせる。
   # 終わるのを待つ DescribeTasks は read-app-resources の ecs:Describe* にある。
   # run-task にタグ（--tags、--propagate-tags）は付けない（付けると ecs:TagResource が要る）
   statement {

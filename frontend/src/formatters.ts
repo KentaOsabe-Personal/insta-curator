@@ -75,6 +75,9 @@ function withoutReading(text: string): string {
 /**
  * 場所を Google マップで検索する URL。検索語は「店名 エリア」（エリアがなければ店名だけ）で、
  * ジャンルは入れない。店名がなければ場所が決まらないので null（リンクを付けない）。
+ *
+ * Google Places API は使わない。検索で外れる場所は、抽出で名前が崩れたものやエリアのないものが多く、
+ * 同じ店名とエリアを渡しても直らないので、キー・課金・規約の手間に見合わない（検証は Issue #33）。
  */
 export function mapsSearchUrl(place: ExtractedPlace): string | null {
   const name = place.name ? withoutReading(place.name) : ''

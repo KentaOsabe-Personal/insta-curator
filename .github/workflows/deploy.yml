@@ -1,6 +1,6 @@
 name: Deploy
 
-# main に入ったら、バックエンドのイメージを ECR に、フロントのビルドを S3 に反映する（docs/plan/aws-on-demand.md）。
+# main に入ったら、バックエンドのイメージを ECR に、フロントのビルドを S3 に反映する。
 # 起動中なら ECS のサービスのタスクを入れ替えて、新しいイメージを使わせる。止めているときは、次に起動したタスクが latest を使う。
 #
 # このリポジトリは public なので、Actions のログは誰でも読める。
@@ -48,7 +48,7 @@ jobs:
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
       - uses: docker/setup-buildx-action@v4
-      # latest はステップ 5 のタスク定義が使う。コミットの SHA のタグは、前のイメージに戻すときのため
+      # latest はタスク定義（infra/app/ecs.tf）が使う。コミットの SHA のタグは、前のイメージに戻すときのため
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
