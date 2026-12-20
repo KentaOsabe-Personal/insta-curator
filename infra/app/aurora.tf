@@ -1,4 +1,4 @@
-# Aurora MySQL Serverless v2。最小 0 ACU で、接続が無くなって 300 秒たつと止まる（コンピュートの課金が止まる）。
+# Aurora MySQL Serverless v2。最小 0 ACU で、接続が無くなって 900 秒たつと止まる（コンピュートの課金が止まる）。
 # 0 ACU の自動停止は Aurora MySQL 8.4.10 以上で使える。
 # AWS のデータだけを正とするので、消せない設定（deletion_protection）にし、消すときは最後のスナップショットを残す。
 
@@ -35,9 +35,12 @@ resource "aws_rds_cluster" "main" {
   final_snapshot_identifier = "${var.name}-final"
 
   serverlessv2_scaling_configuration {
-    min_capacity             = 0
-    max_capacity             = 2
-    seconds_until_auto_pause = 300
+    min_capacity = 0
+    max_capacity = 2
+    # 15 分。起動のときは migrate で再開してから完了まで約 4 分半かかり、5 分（最小値）だと、
+    # 開くころにはまた止まっていて、再開（約 15 秒、24 時間を超えて止まっていると 30 秒以上）を待つことが多い。
+    # 延ばすと、使わなくなるたびにコンピュートの課金が最大 10 分延びる（1 日 2 回で月 約 $0.75〜1.5、最大 約 $3）。
+    seconds_until_auto_pause = 900
   }
 }
 
