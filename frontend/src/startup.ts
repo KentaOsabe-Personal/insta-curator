@@ -10,13 +10,21 @@ export type StartupInput<Status, Tab> = {
 export type StartupEvents<Status, Tab> = {
   onStatus: (status: Status) => void
   onStatusError: (error: unknown) => void
-  /** initialTabId は最初に開くタブ（前回のタブ。なければ先頭）。タブが 1 つもなければ null。 */
+  /** initialTabId は最初に開くタブ（pickInitialTabId）。 */
   onTabs: (tabs: Tab[], initialTabId: number | null) => void
   onTabsError: (error: unknown) => void
   /** バックエンドが動いていない。多くても 1 回だけ呼び、このあとはほかの知らせを出さない。 */
   onBackendDown: () => void
   /** 起動時の自動取得を始める。多くても 1 回だけ呼ぶ。 */
   startFetch: () => void
+}
+
+/** 最初に開くタブ。前回のタブがなければ先頭、タブが 1 つもなければ null。 */
+export function pickInitialTabId(
+  tabs: { id: number }[],
+  storedTabId: number | null,
+): number | null {
+  return (tabs.find((tab) => tab.id === storedTabId) ?? tabs[0])?.id ?? null
 }
 
 /**
@@ -61,8 +69,7 @@ export async function runStartup<Status, Tab extends { id: number }>(
     load(
       loadTabs,
       (tabs) => {
-        const initialTab = tabs.find((tab) => tab.id === storedTabId) ?? tabs[0]
-        events.onTabs(tabs, initialTab?.id ?? null)
+        events.onTabs(tabs, pickInitialTabId(tabs, storedTabId))
         events.startFetch()
       },
       (error) => {

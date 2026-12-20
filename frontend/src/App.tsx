@@ -22,7 +22,7 @@ import type { Post } from './postsDto'
 import { deleteSaved, savePost } from './savedApi'
 import SavedPage from './SavedPage'
 import { toSavedMark } from './savedPosts'
-import { runStartup } from './startup'
+import { pickInitialTabId, runStartup } from './startup'
 import { describeTokenWarning, getStatus } from './statusApi'
 import type { AppStatus } from './statusApi'
 import TabBar from './TabBar'
@@ -68,6 +68,8 @@ export default function App() {
   // 起動時にバックエンドが動いていないと分かったか。分かったら、本体の代わりに一文だけを出す。
   const [backendDown, setBackendDown] = useState(false)
   const [tabs, setTabs] = useState<Tab[]>([])
+  // 開くタブが決まらないまま、タブの読み込みに失敗したときのエラー。投稿の一覧の代わりに出す。
+  const [tabsError, setTabsError] = useState('')
   const [selectedTabId, setSelectedTabId] = useState<number | null>(null)
   // 保存一覧を開いているか。記憶せず、次に開いたときは前回のタブの投稿一覧を開く。
   const [savedOpen, setSavedOpen] = useState(false)
@@ -101,11 +103,21 @@ export default function App() {
   // 非同期処理の完了時点で表示中のタブを参照するため、state とは別に保持する。
   const selectedTabRef = useRef<number | null>(null)
 
+  /** タブを読み込み直す。読み込めたらタブを、失敗したらエラーを出して null を返す。 */
   const reloadTabs = useCallback(async () => {
     try {
-      setTabs(await listTabs())
+      const loaded = await listTabs()
+      setTabs(loaded)
+      setTabsError('')
+      return loaded
     } catch (error) {
-      setAccountsError(errorMessage(error))
+      // アカウントの欄はタブを選んでいるときだけ出るので、選ぶ前のエラーは別に出す。
+      if (selectedTabRef.current === null) {
+        setTabsError(errorMessage(error))
+      } else {
+        setAccountsError(errorMessage(error))
+      }
+      return null
     }
   }, [])
 
@@ -129,9 +141,8 @@ export default function App() {
     }
   }, [])
 
-  const selectTab = useCallback((tabId: number) => {
-    // 保存一覧から、開いていたのと同じタブに戻る場合もあるため、選択済みかどうかより先に閉じる。
-    setSavedOpen(false)
+  /** 表示するタブを切り替える。保存一覧を開いていれば、開いたままにする。 */
+  const switchTab = useCallback((tabId: number) => {
     if (selectedTabRef.current === tabId) {
       return
     }
@@ -145,6 +156,15 @@ export default function App() {
     setQuery('')
     setNextCursor(null)
   }, [])
+
+  /** タブの投稿一覧を開く。保存一覧を開いていれば、選択済みのタブでも閉じて戻る。 */
+  const selectTab = useCallback(
+    (tabId: number) => {
+      setSavedOpen(false)
+      switchTab(tabId)
+    },
+    [switchTab],
+  )
 
   // 未抽出の投稿の抽出を、残りが 0 になるか 1 回で 1 件も進まなくなるまで繰り返す。
   const runExtraction = useCallback(async () => {
@@ -203,7 +223,7 @@ export default function App() {
         onStatus: setStatus,
         onStatusError: (error) => {
           // アカウントを読み込めているなら、使うのに支障はないので出さない。
-          // 先に出ているタブやアカウントのエラーも、状態の失敗では上書きしない。
+          // 先に出ているアカウントのエラーも、状態の失敗では上書きしない。
           if (!accountsLoadedRef.current) {
             setAccountsError((current) => current || errorMessage(error))
           }
@@ -214,14 +234,24 @@ export default function App() {
             selectTab(initialTabId)
           }
         },
-        onTabsError: (error) => setAccountsError(errorMessage(error)),
+        onTabsError: (error) => setTabsError(errorMessage(error)),
         onBackendDown: () => setBackendDown(true),
         startFetch: () => {
-          void runFetch('startup').then(reloadTabs)
+          void (async () => {
+            await runFetch('startup')
+            const reloaded = await reloadTabs()
+            // 最初の読み込みに失敗していたら、ここで読めたタブを開く。待つ間に開いた保存一覧は閉じない。
+            if (reloaded !== null && selectedTabRef.current === null) {
+              const tabId = pickInitialTabId(reloaded, loadStoredTabId())
+              if (tabId !== null) {
+                switchTab(tabId)
+              }
+            }
+          })()
         },
       },
     )
-  }, [reloadTabs, runFetch, selectTab])
+  }, [reloadTabs, runFetch, selectTab, switchTab])
 
   useEffect(() => {
     void reloadAccounts()
@@ -556,23 +586,32 @@ export default function App() {
               )}
             </div>
 
-            <PostFeed
-              posts={posts}
-              accounts={accounts}
-              selectedAccountId={selectedAccountId}
-              newSince={newSince}
-              loading={postsLoading}
-              error={postsError}
-              query={query}
-              hasMore={nextCursor !== null}
-              loadingMore={loadingMore}
-              onSelectAccount={setSelectedAccountId}
-              onSearch={searchPosts}
-              onSearchHashtag={searchHashtag}
-              onLoadMore={() => void loadMorePosts()}
-              onSave={handleSave}
-              onUnsave={handleUnsave}
-            />
+            {selectedTab === null && tabsError ? (
+              <p
+                role="alert"
+                className="self-start rounded-md bg-danger-soft p-3 text-sm wrap-anywhere text-danger"
+              >
+                タブを読み込めませんでした: {tabsError}
+              </p>
+            ) : (
+              <PostFeed
+                posts={posts}
+                accounts={accounts}
+                selectedAccountId={selectedAccountId}
+                newSince={newSince}
+                loading={postsLoading}
+                error={postsError}
+                query={query}
+                hasMore={nextCursor !== null}
+                loadingMore={loadingMore}
+                onSelectAccount={setSelectedAccountId}
+                onSearch={searchPosts}
+                onSearchHashtag={searchHashtag}
+                onLoadMore={() => void loadMorePosts()}
+                onSave={handleSave}
+                onUnsave={handleUnsave}
+              />
+            )}
           </>
         )}
       </main>
