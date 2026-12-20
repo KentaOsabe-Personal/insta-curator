@@ -106,7 +106,7 @@ function SliderButton({
       onClick={onClick}
       disabled={disabled}
       aria-label={isPrev ? '前の画像' : '次の画像'}
-      className={`absolute top-1/2 hidden size-8 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-lg leading-none text-on-photo-control shadow pointer-fine:grid hover:bg-white focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-default disabled:opacity-30 ${isPrev ? 'left-2' : 'right-2'}`}
+      className={`absolute top-1/2 hidden size-8 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-lg leading-none text-on-photo-control shadow pointer-fine:grid hover:bg-white focus-visible:outline-2 focus-visible:outline-on-photo-focus disabled:cursor-default disabled:opacity-30 ${isPrev ? 'left-2' : 'right-2'}`}
     >
       <span aria-hidden="true">{isPrev ? '‹' : '›'}</span>
     </button>
@@ -173,7 +173,7 @@ function CardImageView({ image }: { image: CardImage }) {
           type="button"
           onClick={() => setVideoState('playing')}
           aria-label="動画を再生"
-          className="group absolute inset-0 grid place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+          className="group absolute inset-0 grid place-items-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-on-photo-focus"
         >
           <span
             aria-hidden="true"

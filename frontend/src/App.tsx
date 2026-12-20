@@ -586,6 +586,7 @@ function AppHeader({ children }: { children?: ReactNode }) {
           <h1 className="text-xl font-bold">📌 insta-curator</h1>
           <p className="text-sm text-muted">選んだアカウントの投稿だけをまとめて見る</p>
         </div>
+        {/* 長いタブ名の更新ボタンは中で折り返し、スマホの幅でも横にはみ出さないようにする。 */}
         <div className="flex max-w-full items-center gap-2">
           {children}
           <ThemeSelect />
