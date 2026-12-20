@@ -16,7 +16,7 @@ AWS で使うときだけ動かすためのルートモジュール（理由は 
 | `cloudfront.tf` | ディストリビューション（フロントは常に、`/api/*` は使うときだけ）、Basic 認証の CloudFront Functions と KeyValueStore |
 | `functions/basic_auth.js` | Basic 認証の関数。KeyValueStore のキー `basic-auth` と照らし合わせる。キーが無いときはだれも通さない。認証に通って `/` を開くと、1 年有効な署名付きの Cookie（`insta_curator_auth`）を渡し、次からは Cookie だけでも通す。通したリクエストからは `Authorization` ヘッダーとこの Cookie を消す（ALB へは HTTP で送るため）。サイトのアイコン（`/favicon.ico` と `/apple-touch-icon*.png`）には認証を求めず 404 を返す（Safari が認証なしで取りに来るため） |
 | `ecr.tf` | バックエンドのイメージのリポジトリ、タスクのロググループ |
-| `aurora.tf` | Aurora MySQL 8.4 Serverless v2（最小 0 ACU、300 秒で自動停止）。`deletion_protection` あり |
+| `aurora.tf` | Aurora MySQL 8.4 Serverless v2（最小 0 ACU、900 秒で自動停止）。`deletion_protection` あり |
 | `secrets.tf` | SSM Parameter Store の秘密情報（`/insta-curator/<環境変数の名前>`） |
 | `budgets.tf` | 月の予算（既定 $13 ≒ 2,000 円）。実際の額が 80%、見込みが 100% を超えたらメールで知らせる |
 | `ecs.tf` | ECS のクラスター、タスク定義（ARM、0.5 vCPU / 1GB、イメージは `latest`）、タスクの実行ロールとタスクロール、ALB のセキュリティグループ。どれも常設（置いておくだけなら無料） |

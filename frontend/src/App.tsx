@@ -14,7 +14,7 @@ import { extractUntilDone, hasPendingExtraction, withExtraction } from './extrac
 import { runExtractions } from './extractionsApi'
 import { describeFetchState, fetchReducer, initialFetchState } from './fetchState'
 import type { FetchTrigger } from './fetchState'
-import { BACKEND_DOWN_MESSAGE, isAbortError, isBackendDownError } from './httpClient'
+import { BACKEND_DOWN_MESSAGE, isAbortError } from './httpClient'
 import { markTabSeen } from './newPosts'
 import PostFeed from './PostFeed'
 import { listPosts } from './postsApi'
@@ -22,6 +22,7 @@ import type { Post } from './postsDto'
 import { deleteSaved, savePost } from './savedApi'
 import SavedPage from './SavedPage'
 import { toSavedMark } from './savedPosts'
+import { runStartup } from './startup'
 import { describeTokenWarning, getStatus } from './statusApi'
 import type { AppStatus } from './statusApi'
 import TabBar from './TabBar'
@@ -72,6 +73,8 @@ export default function App() {
   const [savedOpen, setSavedOpen] = useState(false)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [accountsError, setAccountsError] = useState('')
+  // アカウントを一度でも読み込めたか。あとから届いた状態の読み込みの失敗を、出すかどうかの判断に使う。
+  const accountsLoadedRef = useRef(false)
   const [posts, setPosts] = useState<Post[]>([])
   const [postsLoading, setPostsLoading] = useState(true)
   const [postsError, setPostsError] = useState('')
@@ -115,6 +118,7 @@ export default function App() {
       const loaded = await listAccounts(tabId)
       // 読み込み中に別のタブへ切り替えた場合は、古いタブの結果を捨てる。
       if (selectedTabRef.current === tabId) {
+        accountsLoadedRef.current = true
         setAccounts(loaded)
         setAccountsError('')
       }
@@ -187,37 +191,36 @@ export default function App() {
     [reloadAccounts, runExtraction],
   )
 
-  // 起動時: 状態とタブを読み込み、全タブの自動取得（最近取得済みはスキップ）を1回だけ行う。
+  // 起動時: 状態とタブを同時に読み込み、全タブの自動取得（最近取得済みはスキップ）を1回だけ行う。
   useEffect(() => {
     if (startedRef.current) {
       return
     }
     startedRef.current = true
-    void (async () => {
-      try {
-        setStatus(await getStatus())
-      } catch (error) {
-        // バックエンドが動いていなければ、タブの読み込みと自動取得も失敗するので、一文だけを出して終える。
-        if (isBackendDownError(error)) {
-          setBackendDown(true)
-          return
-        }
-        setAccountsError(errorMessage(error))
-      }
-      try {
-        const loadedTabs = await listTabs()
-        setTabs(loadedTabs)
-        const storedTabId = loadStoredTabId()
-        const initialTab = loadedTabs.find((tab) => tab.id === storedTabId) ?? loadedTabs[0] ?? null
-        if (initialTab) {
-          selectTab(initialTab.id)
-        }
-      } catch (error) {
-        setAccountsError(errorMessage(error))
-      }
-      await runFetch('startup')
-      await reloadTabs()
-    })()
+    void runStartup(
+      { loadStatus: getStatus, loadTabs: listTabs, storedTabId: loadStoredTabId() },
+      {
+        onStatus: setStatus,
+        onStatusError: (error) => {
+          // アカウントを読み込めているなら、使うのに支障はないので出さない。
+          // 先に出ているタブやアカウントのエラーも、状態の失敗では上書きしない。
+          if (!accountsLoadedRef.current) {
+            setAccountsError((current) => current || errorMessage(error))
+          }
+        },
+        onTabs: (loadedTabs, initialTabId) => {
+          setTabs(loadedTabs)
+          if (initialTabId !== null) {
+            selectTab(initialTabId)
+          }
+        },
+        onTabsError: (error) => setAccountsError(errorMessage(error)),
+        onBackendDown: () => setBackendDown(true),
+        startFetch: () => {
+          void runFetch('startup').then(reloadTabs)
+        },
+      },
+    )
   }, [reloadTabs, runFetch, selectTab])
 
   useEffect(() => {
