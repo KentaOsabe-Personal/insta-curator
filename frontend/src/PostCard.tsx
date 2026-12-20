@@ -31,7 +31,7 @@ export default function PostCard({
       <div className="relative aspect-square bg-accent-soft">
         <CardMedia post={post} />
         {isNew && (
-          <span className="absolute top-2 left-2 rounded-full bg-accent px-2 py-0.5 text-xs font-bold text-white">
+          <span className="absolute top-2 left-2 rounded-full bg-accent px-2 py-0.5 text-xs font-bold text-on-fill">
             NEW
           </span>
         )}

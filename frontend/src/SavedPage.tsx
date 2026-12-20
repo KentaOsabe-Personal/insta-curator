@@ -198,7 +198,7 @@ function FilterGroup<T>({ label, options, value, onChange }: FilterGroupProps<T>
             type="button"
             onClick={() => onChange(option.value)}
             aria-pressed={option.value === value}
-            className="rounded-full border border-line px-3 py-1 text-sm hover:bg-accent-soft aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-white"
+            className="rounded-full border border-line px-3 py-1 text-sm hover:bg-accent-soft aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-on-fill"
           >
             {option.label}
           </button>

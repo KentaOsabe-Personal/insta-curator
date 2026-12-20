@@ -276,7 +276,7 @@ function AccountRow({ account, ...props }: RowProps) {
               <button
                 type="button"
                 onClick={() => void saveMemo()}
-                className="rounded bg-accent px-2 text-xs text-white"
+                className="rounded bg-accent px-2 text-xs text-on-fill"
               >
                 保存
               </button>
@@ -357,7 +357,7 @@ function AccountRow({ account, ...props }: RowProps) {
                   type="button"
                   onClick={() => void remove()}
                   disabled={removing}
-                  className="rounded bg-danger px-2 py-1 font-semibold text-white disabled:opacity-60"
+                  className="rounded bg-danger px-2 py-1 font-semibold text-on-fill disabled:opacity-60"
                 >
                   {removing ? '処理中…' : keepsInOtherTabs ? '外す' : '削除する'}
                 </button>
