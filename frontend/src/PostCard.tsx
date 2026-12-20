@@ -28,7 +28,7 @@ export default function PostCard({
 
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel">
-      <div className="relative aspect-square bg-accent-soft">
+      <div className="relative bg-accent-soft">
         <CardMedia post={post} />
         {isNew && (
           <span className="absolute top-2 left-2 rounded-full bg-accent px-2 py-0.5 text-xs font-bold text-on-fill">

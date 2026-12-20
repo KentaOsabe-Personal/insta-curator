@@ -70,3 +70,21 @@ export function sliderIndexAt(scrollLeft: number, imageWidth: number, count: num
   }
   return Math.min(Math.max(Math.round(scrollLeft / imageWidth), 0), count - 1)
 }
+
+/** 画像の比率がわかるまで（または読み込めなかったとき）の枠の比率（幅 / 高さ）。 */
+export const DEFAULT_CARD_ASPECT_RATIO = 1
+
+/**
+ * 枠の比率の範囲（幅 / 高さ）。Instagram に載せられる縦長の上限の 3:4 から、横長の上限の 1.91:1 まで。
+ * リールのサムネイル（9:16）などはこの範囲に収め、はみ出す分は object-cover で切る。
+ */
+const MIN_CARD_ASPECT_RATIO = 3 / 4
+const MAX_CARD_ASPECT_RATIO = 1.91
+
+/** 読み込んだ画像の大きさから、カードの画像の枠の比率（幅 / 高さ）を求める。 */
+export function cardAspectRatio(width: number, height: number): number {
+  if (width <= 0 || height <= 0) {
+    return DEFAULT_CARD_ASPECT_RATIO
+  }
+  return Math.min(Math.max(width / height, MIN_CARD_ASPECT_RATIO), MAX_CARD_ASPECT_RATIO)
+}
