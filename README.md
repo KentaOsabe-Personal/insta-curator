@@ -74,7 +74,7 @@ ngrok の開発用ドメイン経由で、スマホから HTTPS でアクセス�
 
 ## AWS で使う
 
-外出先の iPhone から、Mac がスリープしていても使えるように、AWS で **使うときだけ** 動かします。使い終わったら自分で止めます。家でも AWS を使います。計画と決めたことは [docs/plan/aws-on-demand.md](docs/plan/aws-on-demand.md)、作り方と細かい手順は [infra/app/README.md](infra/app/README.md) にあります。
+外出先の iPhone から、Mac がスリープしていても使えるように、AWS で **使うときだけ** 動かします。使い終わったら自分で止めます。家でも AWS を使います。使うときだけ動かす理由は [ADR 0003](docs/adr/0003-create-alb-and-ecs-only-while-in-use.md)、作り方と細かい手順は [infra/app/README.md](infra/app/README.md) にあります。
 
 ### 構成
 
@@ -347,7 +347,3 @@ git config core.hooksPath .githooks
 - `backend/instagram/management/commands/reextract_captions.py`: 抽出をやり直す management command
 - `backend/instagram/video_streamer.py`: 動画の中継。中継する URL は DB に取得済みの値だけを使い、クライアントから受け取りません
 - `frontend/src/*Api.ts` / `*Dto.ts` / `fetchState.ts`: HTTP 通信、レスポンスの実行時検証、取得状態の純粋な状態遷移
-
-## 開発計画
-
-これから取り組む機能の計画は [`docs/plan/`](docs/plan/README.md) にあります。

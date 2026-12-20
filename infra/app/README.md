@@ -1,6 +1,6 @@
 # infra/app
 
-AWS で使うときだけ動かすためのルートモジュール（[計画](../../docs/plan/aws-on-demand.md)）。state のキーは `app/terraform.tfstate`（バケットは `infra/bootstrap` で作ったもの）。
+AWS で使うときだけ動かすためのルートモジュール（理由は [ADR 0003](../../docs/adr/0003-create-alb-and-ecs-only-while-in-use.md)）。state のキーは `app/terraform.tfstate`（バケットは `infra/bootstrap` で作ったもの）。
 
 常設のリソースと、使うときだけのリソース（ALB、ECS サービス、CloudFront の `/api/*`）を 1 つのルートモジュールに置き、変数 `enabled` で使うときだけのリソースを作る・消す。
 
@@ -36,6 +36,7 @@ AWS で使うときだけ動かすためのルートモジュール（[計画](.
 
 ## 前提
 
+- AWS アカウントが有料プランであること。無料プランでは Aurora MySQL を作れない（`FreeTierRestrictionError`。2026-12-11 に確認）。無料プランの Aurora は、express configuration で作る Aurora PostgreSQL だけ（[Amazon Aurora on the AWS Free Tier](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/aurora-free-tier.html)）
 - Terraform 1.11 以降（write-only の引数のため）
 - AWS CLI にサインインした認証情報（[infra/bootstrap/README.md](../bootstrap/README.md) の「前提」と同じ）
 - `infra/bootstrap` の `apply` が済んでいること。Actions のロールに、このモジュールのリソースを読む権限（`read-app-resources`）があること
@@ -350,7 +351,7 @@ Actions が使えないときは、PC から `apply` する。`infra/app` で実
 
 ### 最初の一度だけ
 
-1. Actions のロールに、ステップ 5 の権限を足す。`infra/bootstrap` で `apply` する。確かめを求められたら `yes` を打つ。`Plan: 1 to add, 2 to change, 0 to destroy` と出る（`toggle-app` を足し、`read-app-resources` と `deploy` に足す）
+1. Actions のロールに、起動・停止に要る権限を足す。`infra/bootstrap` で `apply` する。確かめを求められたら `yes` を打つ。`Plan: 1 to add, 2 to change, 0 to destroy` と出る（`toggle-app` を足し、`read-app-resources` と `deploy` に足す）
 
    ```bash
    cd ../bootstrap
@@ -365,7 +366,7 @@ Actions が使えないときは、PC から `apply` する。`infra/app` で実
    cd ../app
    ```
 
-   ここで足す権限のうち、起動・停止の権限（`toggle-app`）を Actions が使うのはステップ 6 から。デプロイの権限（`deploy` の ECS のサービスの入れ替え）は、次に `main` に入ったときから使う。
+   ここで足す権限のうち、起動・停止の権限（`toggle-app`）は、Actions からの起動・停止で使う。デプロイの権限（`deploy` の ECS のサービスの入れ替え）は、次に `main` に入ったときから使う。
 
 2. 起動する（下の「起動」）。最初だけ、常設のもの（ECS のクラスター、タスク定義、IAM のロール、ALB のセキュリティグループ）も一緒に作るので、`Plan: 17 to add, 2 to change, 0 to destroy` になる（2 つの変更は、ディストリビューションと Basic 認証の関数）
 
@@ -389,9 +390,9 @@ Actions が使えないときは、PC から `apply` する。`infra/app` で実
    aws ecs describe-tasks --cluster insta-curator --tasks "$TASK_ARN" --query 'tasks[0].containers[0].exitCode'
    ```
 
-   `0` 以外なら、ログを見る（`aws logs tail /ecs/insta-curator-backend --since 15m`）。Aurora が止まっていると、再開に 15〜30 秒かかる。ステップ 6 からは、起動のワークフローが毎回 `migrate` を実行する。
+   `0` 以外なら、ログを見る（`aws logs tail /ecs/insta-curator-backend --since 15m`）。Aurora が止まっていると、再開に 15〜30 秒かかる。Actions から起動するときは、ワークフローが毎回 `migrate` を実行する。
 
-   ここで作ったデータ（タブ、アカウント、保存）は、データの移行（ステップ 8）でローカルの DB に丸ごと置き換わる。保存画像のバケットに置いた画像は残るので、移行の前に消してよい。
+   ここで作ったデータ（タブ、アカウント、保存）は、ローカルの DB を移すなら丸ごと置き換わる。保存画像のバケットに置いた画像は残るので、移行の前に消してよい。
 
 ### 起動
 

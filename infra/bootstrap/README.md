@@ -8,7 +8,7 @@ Terraform の準備のために、一度だけ手で `apply` するルートモ�
 | IAM の OIDC プロバイダー（`token.actions.githubusercontent.com`） | GitHub Actions からアクセスキーなしで AWS に入る |
 | IAM ロール（`insta-curator-github-actions`） | `main` ブランチの Actions だけが引き受けられる。権限は state の `app/` の読み書き、`infra/app` の常設のリソースの読み取り（`read-app-resources`。自動停止で ALB のリクエストの数を読む `cloudwatch:GetMetricStatistics` も含む）、デプロイでの中身の書き込み（`deploy`：ECR へのイメージの push、フロントのバケットのオブジェクト、CloudFront のキャッシュの消去、起動中の ECS のサービスの入れ替え）、起動・停止（`toggle-app`：使うときだけのリソースを作って消す、ディストリビューションの更新、`migrate` の単発タスク）。常設のリソースの設定は、ディストリビューションの更新のほかは変えられない |
 
-ステップ 3 以降のリソース（VPC、CloudFront、Aurora など）は、別のルートモジュール（[infra/app](../app/README.md)）に置く。state のキーは `app/terraform.tfstate` にする。このモジュールの state（`bootstrap/terraform.tfstate`）は、Actions のロールからは読めない。
+アプリのリソース（VPC、CloudFront、Aurora など）は、別のルートモジュール（[infra/app](../app/README.md)）に置く。state のキーは `app/terraform.tfstate` にする。このモジュールの state（`bootstrap/terraform.tfstate`）は、Actions のロールからは読めない。
 
 ## 前提
 
@@ -77,7 +77,7 @@ terraform init -backend-config=backend.hcl
 terraform plan
 ```
 
-Actions のロールに権限を足すとき（ステップ 3〜6）は、`github_oidc.tf` を直して、ここで `apply` する。
+Actions のロールに権限を足すときは、`github_oidc.tf` を直して、ここで `apply` する。
 
 `github_oidc.tf` を変える PR は、`main` にマージしたらすぐ、ここで `apply` する。たとえば自動停止（[#54](https://github.com/KentaOsabe-Personal/insta-curator/issues/54)）で足した `cloudwatch:GetMetricStatistics`（`read-app-resources`）が無いと、起動して 60 分たったあとの自動停止の確認（`.github/workflows/auto-stop.yml`）が失敗し、30 分ごとに失敗のメールが来る（止めている間と、起動して 60 分たつまでは、CloudWatch を読む前に終わるので失敗しない）。この権限を足す `apply` では、`Plan: 0 to add, 1 to change, 0 to destroy` と出る。
 
