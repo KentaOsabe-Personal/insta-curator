@@ -1,6 +1,6 @@
 import { isBackendDownError } from './httpClient'
 
-export type StartupRequests<Status, Tab> = {
+export type StartupInput<Status, Tab> = {
   loadStatus: () => Promise<Status>
   loadTabs: () => Promise<Tab[]>
   /** 前回開いていたタブ。記憶がなければ null。 */
@@ -25,7 +25,7 @@ export type StartupEvents<Status, Tab> = {
  * 自動取得は、タブの読み込みが終わったら始める（バックエンドが動いていないときを除く）。
  */
 export async function runStartup<Status, Tab extends { id: number }>(
-  { loadStatus, loadTabs, storedTabId }: StartupRequests<Status, Tab>,
+  { loadStatus, loadTabs, storedTabId }: StartupInput<Status, Tab>,
   events: StartupEvents<Status, Tab>,
 ): Promise<void> {
   let backendDown = false
