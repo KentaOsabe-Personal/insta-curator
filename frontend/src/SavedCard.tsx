@@ -51,7 +51,7 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
 
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel">
-      <div className="relative aspect-square bg-accent-soft">
+      <div className="relative bg-accent-soft">
         <CardMedia post={post} />
         {saved.postId === null && (
           <span className="absolute top-2 left-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white">

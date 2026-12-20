@@ -1,4 +1,10 @@
-import { postMediaView, sliderIndexAt, sliderPositionLabel } from '../src/postMedia'
+import {
+  cardAspectRatio,
+  DEFAULT_CARD_ASPECT_RATIO,
+  postMediaView,
+  sliderIndexAt,
+  sliderPositionLabel,
+} from '../src/postMedia'
 import type { ChildMedia, PostContent } from '../src/postsDto'
 
 const base: PostContent = {
@@ -182,5 +188,30 @@ describe('sliderIndexAt', () => {
     expect(sliderIndexAt(900, 300, 3)).toBe(2)
     expect(sliderIndexAt(-20, 300, 3)).toBe(0)
     expect(sliderIndexAt(100, 0, 3)).toBe(0)
+  })
+})
+
+describe('cardAspectRatio', () => {
+  // テストケース: 正方形、4:5、3:4、横長 1.91:1 の画像
+  // 期待値: 画像の比率をそのまま返す
+  it('uses the image ratio within the allowed range', () => {
+    expect(cardAspectRatio(1080, 1080)).toBe(1)
+    expect(cardAspectRatio(1080, 1350)).toBe(0.8)
+    expect(cardAspectRatio(1080, 1440)).toBe(0.75)
+    expect(cardAspectRatio(1910, 1000)).toBe(1.91)
+  })
+
+  // テストケース: リールのサムネイル（9:16）と、範囲より横長の画像
+  // 期待値: 3:4 から 1.91:1 の範囲に収める
+  it('clamps extreme ratios', () => {
+    expect(cardAspectRatio(1080, 1920)).toBe(0.75)
+    expect(cardAspectRatio(3000, 1000)).toBe(1.91)
+  })
+
+  // テストケース: 大きさが 0（読み込めていない画像）
+  // 期待値: 既定の正方形にする
+  it('falls back to a square when the size is unknown', () => {
+    expect(cardAspectRatio(0, 0)).toBe(DEFAULT_CARD_ASPECT_RATIO)
+    expect(cardAspectRatio(1080, 0)).toBe(DEFAULT_CARD_ASPECT_RATIO)
   })
 })

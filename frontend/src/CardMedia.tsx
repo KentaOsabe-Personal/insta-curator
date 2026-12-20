@@ -1,27 +1,62 @@
 import { useRef, useState } from 'react'
 import type { Ref } from 'react'
-import { postMediaView, sliderIndexAt, sliderPositionLabel } from './postMedia'
+import {
+  cardAspectRatio,
+  DEFAULT_CARD_ASPECT_RATIO,
+  postMediaView,
+  sliderIndexAt,
+  sliderPositionLabel,
+} from './postMedia'
 import type { CardImage } from './postMedia'
 import type { PostContent } from './postsDto'
 
 const LABEL_CLASS = 'absolute rounded-full bg-black/60 px-2 py-0.5 text-xs text-white'
 const BADGE_CLASS = `${LABEL_CLASS} top-2 right-2`
 
-/** カードの画像部分。カルーセルの子メディアが 2 件以上あればスライダーにする。 */
+/** 読み込んだ画像の大きさを渡す。枠の比率を画像に合わせるのに使う。 */
+type ImageLoadHandler = (image: HTMLImageElement) => void
+
+/**
+ * カードの画像部分。カルーセルの子メディアが 2 件以上あればスライダーにする。
+ * 枠の比率は（スライダーでは 1 枚目の）画像に合わせ、読み込むまでは正方形にしておく。
+ * Instagram はカルーセルの子メディアを 1 枚目の比率にそろえるため、1 枚目だけを見る。
+ */
 export default function CardMedia({ post }: { post: PostContent }) {
   const view = postMediaView(post)
-  if (view.kind === 'slider') {
-    return <MediaSlider images={view.images} />
+  const firstImageUrl =
+    view.kind === 'slider' ? (view.images[0]?.imageUrl ?? '') : view.image.imageUrl
+  // 別の投稿に差し替わったときに前の画像の比率を使わないよう、測った画像の URL も持つ。
+  const [measured, setMeasured] = useState<{ imageUrl: string; ratio: number } | null>(null)
+  const ratio = measured?.imageUrl === firstImageUrl ? measured.ratio : DEFAULT_CARD_ASPECT_RATIO
+
+  function handleFirstImageLoad(image: HTMLImageElement) {
+    setMeasured({
+      imageUrl: firstImageUrl,
+      ratio: cardAspectRatio(image.naturalWidth, image.naturalHeight),
+    })
   }
+
   return (
-    <>
-      <CardImageView image={view.image} />
-      {view.badge && <span className={BADGE_CLASS}>{view.badge}</span>}
-    </>
+    <div className="relative w-full" style={{ aspectRatio: ratio }}>
+      {view.kind === 'slider' ? (
+        <MediaSlider images={view.images} onFirstImageLoad={handleFirstImageLoad} />
+      ) : (
+        <>
+          <CardImageView image={view.image} onImageLoad={handleFirstImageLoad} />
+          {view.badge && <span className={BADGE_CLASS}>{view.badge}</span>}
+        </>
+      )}
+    </div>
   )
 }
 
-function MediaSlider({ images }: { images: CardImage[] }) {
+function MediaSlider({
+  images,
+  onFirstImageLoad,
+}: {
+  images: CardImage[]
+  onFirstImageLoad: ImageLoadHandler
+}) {
   const trackRef = useRef<HTMLDivElement>(null)
   const prevRef = useRef<HTMLButtonElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
@@ -65,7 +100,10 @@ function MediaSlider({ images }: { images: CardImage[] }) {
             key={`${imageIndex}-${image.key}`}
             className="relative size-full shrink-0 snap-start"
           >
-            <CardImageView image={image} />
+            <CardImageView
+              image={image}
+              onImageLoad={imageIndex === 0 ? onFirstImageLoad : undefined}
+            />
           </div>
         ))}
       </div>
@@ -127,7 +165,13 @@ function startPlaying(video: HTMLVideoElement | null) {
 /** idle: サムネイルと再生ボタン、playing: 動画、error: 再生できなかった（サムネイルに戻す）。 */
 type VideoState = 'idle' | 'playing' | 'error'
 
-function CardImageView({ image }: { image: CardImage }) {
+function CardImageView({
+  image,
+  onImageLoad,
+}: {
+  image: CardImage
+  onImageLoad?: ImageLoadHandler
+}) {
   const [failed, setFailed] = useState(false)
   const [videoState, setVideoState] = useState<VideoState>('idle')
 
@@ -160,6 +204,7 @@ function CardImageView({ image }: { image: CardImage }) {
           alt=""
           loading="lazy"
           referrerPolicy="no-referrer"
+          onLoad={(event) => onImageLoad?.(event.currentTarget)}
           onError={() => setFailed(true)}
           className="size-full object-cover"
         />
