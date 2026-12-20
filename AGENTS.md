@@ -35,8 +35,8 @@ issue は GitHub Issues（`KentaOsabe-Personal/insta-curator`）で管理し、`
 
 ### Triage labels
 
-デフォルトの 5 ラベル（`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`）をそのまま使う。See `docs/agents/triage-labels.md`.
+デフォルトの 5 ラベル（`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`）を、スキルに出てくる名前のまま使う。
 
 ### Domain docs
 
-single-context（ルートに `GLOSSARY.md`、ADR は `docs/adr/`）。See `docs/agents/domain.md`.
+コードを調べる前に、`GLOSSARY.md` と、`docs/adr/` のうち触る範囲に関わるものを読む。Issue、PR、テスト名の用語は `GLOSSARY.md` に合わせる。ADR と食い違う案を出すときは、どの ADR と食い違うかを書く。
