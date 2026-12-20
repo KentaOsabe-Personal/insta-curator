@@ -18,7 +18,7 @@ export default function UnsaveConfirm({ message, busy, onConfirm, onCancel }: Pr
           type="button"
           onClick={onConfirm}
           disabled={busy}
-          className="rounded bg-danger px-2 py-1 font-semibold text-white disabled:opacity-60"
+          className="rounded bg-danger px-2 py-1 font-semibold text-on-fill disabled:opacity-60"
         >
           {busy ? '解除中…' : '解除する'}
         </button>

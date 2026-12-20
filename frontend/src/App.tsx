@@ -35,6 +35,7 @@ import {
   reorderTabs,
 } from './tabsApi'
 import type { Tab } from './tabsDto'
+import ThemeSelect from './ThemeSelect'
 
 const SELECTED_TAB_STORAGE_KEY = 'insta-curator:selectedTabId'
 // 一覧の API が 1 回に返す最大件数。抽出結果を読み込み直すときは、表示中の件数分（この上限まで）を読む。
@@ -480,7 +481,7 @@ export default function App() {
           onClick={() => void runFetch('manual', { tabId: selectedTabId ?? undefined })}
           disabled={fetching || selectedTabId === null}
           title="表示中のタブのアカウントを取得します"
-          className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+          className="min-w-0 rounded-full bg-accent px-4 py-2 text-sm font-semibold wrap-anywhere text-on-fill hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
         >
           {fetching ? '取得中…' : selectedTab ? `「${selectedTab.name}」を更新` : 'すべて更新'}
         </button>
@@ -576,7 +577,7 @@ export default function App() {
   )
 }
 
-/** 画面の上のヘッダー。`children` は右側に並べる操作（バックエンドが動いていないときは無い）。 */
+/** 画面の上のヘッダー。`children` は表示テーマの左に並べる操作（バックエンドが動いていないときは無い）。 */
 function AppHeader({ children }: { children?: ReactNode }) {
   return (
     <header className="border-b border-line bg-panel">
@@ -585,7 +586,10 @@ function AppHeader({ children }: { children?: ReactNode }) {
           <h1 className="text-xl font-bold">📌 insta-curator</h1>
           <p className="text-sm text-muted">選んだアカウントの投稿だけをまとめて見る</p>
         </div>
-        {children}
+        <div className="flex max-w-full items-center gap-2">
+          {children}
+          <ThemeSelect />
+        </div>
       </div>
     </header>
   )

@@ -149,7 +149,7 @@ export default function AccountConfirmDialog({ lookup, tabName, onRegister, onCl
           <button
             type="submit"
             disabled={registeredHere || registering}
-            className="flex-1 rounded-md bg-accent px-3 py-2 text-sm font-semibold text-white hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex-1 rounded-md bg-accent px-3 py-2 text-sm font-semibold text-on-fill hover:bg-accent-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
           >
             {registering ? '登録中…' : 'このタブに登録'}
           </button>

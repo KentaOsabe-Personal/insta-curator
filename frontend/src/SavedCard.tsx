@@ -146,7 +146,7 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
                   <button
                     type="submit"
                     disabled={busy}
-                    className="rounded bg-accent px-2 py-1 font-semibold text-white hover:bg-accent-strong disabled:opacity-60"
+                    className="rounded bg-accent px-2 py-1 font-semibold text-on-fill hover:bg-accent-strong disabled:opacity-60"
                   >
                     メモを更新
                   </button>
@@ -168,7 +168,7 @@ export default function SavedCard({ saved, tabName, onUpdate, onUnsave }: Props)
                   onClick={() => void run(() => onUpdate({ status }))}
                   disabled={busy || saved.status === status}
                   aria-pressed={saved.status === status}
-                  className="rounded-full px-3 py-1 text-muted aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-white disabled:cursor-default"
+                  className="rounded-full px-3 py-1 text-muted aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-on-fill disabled:cursor-default"
                 >
                   {SAVED_STATUS_LABEL[status]}
                 </button>

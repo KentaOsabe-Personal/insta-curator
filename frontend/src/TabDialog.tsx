@@ -151,7 +151,7 @@ export default function TabDialog({ state, onClose, onCreate, onRename, onDelete
           <button
             type="submit"
             disabled={saving}
-            className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
+            className={`flex-1 rounded-md px-3 py-2 text-sm font-semibold text-on-fill focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${
               state.kind === 'confirmingDelete' ? 'bg-danger' : 'bg-accent hover:bg-accent-strong'
             }`}
           >

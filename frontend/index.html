@@ -4,6 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>insta-curator</title>
+    <script>
+      // 保存した表示テーマを、最初の描画の前に反映する（アプリの読み込みを待つと、一瞬明るい画面が出るため）。
+      // キー・値・属性は src/theme.ts と同じ。片方を変えたら、もう片方も変える。
+      try {
+        const theme = localStorage.getItem('insta-curator:theme')
+        if (theme === 'light' || theme === 'dark') {
+          document.documentElement.setAttribute('data-theme', theme)
+        }
+      } catch {
+        // 読めないときは「自動」のままにする。
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

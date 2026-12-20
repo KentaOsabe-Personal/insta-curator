@@ -106,7 +106,7 @@ function SliderButton({
       onClick={onClick}
       disabled={disabled}
       aria-label={isPrev ? '前の画像' : '次の画像'}
-      className={`absolute top-1/2 hidden size-8 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-lg leading-none text-ink shadow pointer-fine:grid hover:bg-white focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-default disabled:opacity-30 ${isPrev ? 'left-2' : 'right-2'}`}
+      className={`absolute top-1/2 hidden size-8 -translate-y-1/2 place-items-center rounded-full bg-white/85 text-lg leading-none text-on-photo-control shadow pointer-fine:grid hover:bg-white focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-default disabled:opacity-30 ${isPrev ? 'left-2' : 'right-2'}`}
     >
       <span aria-hidden="true">{isPrev ? '‹' : '›'}</span>
     </button>
