@@ -37,6 +37,7 @@ import {
 } from './tabsApi'
 import type { Tab } from './tabsDto'
 import ThemeSelect from './ThemeSelect'
+import { useStories } from './useStories'
 
 const SELECTED_TAB_STORAGE_KEY = 'insta-curator:selectedTabId'
 // 一覧の API が 1 回に返す最大件数。抽出結果を読み込み直すときは、表示中の件数分（この上限まで）を読む。
@@ -100,6 +101,10 @@ export default function App() {
   // 抽出結果を読み込み直すときに、表示中の投稿を参照する（effect の依存に入れず、一覧の読み込みと分ける）。
   const postsRef = useRef<Post[]>([])
   const startedRef = useRef(false)
+  const { storyAccounts, seenStories, markStorySeen, refreshStories } = useStories(
+    selectedTabId,
+    postsVersion,
+  )
   // 非同期処理の完了時点で表示中のタブを参照するため、state とは別に保持する。
   const selectedTabRef = useRef<number | null>(null)
 
@@ -204,11 +209,12 @@ export default function App() {
         fetchRunningRef.current = false
         await reloadAccounts()
         setPostsVersion((version) => version + 1)
-        // 取得の完了を待たせないよう、抽出は取得のあとに裏で進める。
+        // 取得の完了を待たせないよう、抽出とストーリーの取得は、投稿の取得のあとに裏で進める。
         void runExtraction()
+        refreshStories(target)
       }
     },
-    [reloadAccounts, runExtraction],
+    [reloadAccounts, runExtraction, refreshStories],
   )
 
   // 起動時: 状態とタブを同時に読み込み、全タブの自動取得（最近取得済みはスキップ）を1回だけ行う。
@@ -597,6 +603,8 @@ export default function App() {
               <PostFeed
                 posts={posts}
                 accounts={accounts}
+                storyAccounts={storyAccounts}
+                seenStories={seenStories}
                 selectedAccountId={selectedAccountId}
                 newSince={newSince}
                 loading={postsLoading}
@@ -610,6 +618,7 @@ export default function App() {
                 onLoadMore={() => void loadMorePosts()}
                 onSave={handleSave}
                 onUnsave={handleUnsave}
+                onStorySeen={markStorySeen}
               />
             )}
           </>

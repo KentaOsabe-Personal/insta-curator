@@ -14,7 +14,7 @@ from .caption_extractions import extractions_by_media_id, place_matches, run_ext
 from .extraction import build_extractor
 from .gateway import AccountNotFoundError, InstagramGatewayError, build_gateway
 from .image_downloader import build_image_downloader
-from .models import Post, SavedPost, Tab, TrackedAccount
+from .models import Post, SavedPost, Story, Tab, TrackedAccount
 from .saved_posts import SaveError, save_post, saved_image, unsave
 from .serializers import (
     AccountCreateSerializer,
@@ -28,9 +28,12 @@ from .serializers import (
     serialize_account_lookup,
     serialize_fetch_result,
     serialize_saved_post,
+    serialize_story_account,
+    serialize_story_fetch_result,
     serialize_token_status,
 )
 from .services import fetch_account, fetch_active_accounts, lookup_account
+from .stories import accounts_with_stories, fetch_stories
 from .video_streamer import VideoStreamError, build_video_streamer
 
 _MAX_POST_LIMIT = 200
@@ -48,6 +51,13 @@ def _read_id_param(request: Request, name: str) -> int | None:
     if not value.isdigit():
         raise InvalidQueryParam(f"{name} は数値で指定してください。")
     return int(value)
+
+
+def _read_body_id(request: Request, name: str) -> int | None:
+    value = request.data.get(name)
+    if value is not None and (not isinstance(value, int) or isinstance(value, bool)):
+        raise InvalidQueryParam(f"{name} は数値で指定してください。")
+    return value
 
 
 def _read_query(request: Request) -> str:
@@ -240,9 +250,10 @@ class FetchAllView(APIView):
 
     def post(self, request: Request) -> Response:
         force = request.data.get("force") is True
-        tab_id = request.data.get("tabId")
-        if tab_id is not None and (not isinstance(tab_id, int) or isinstance(tab_id, bool)):
-            return _bad_request("tabId は数値で指定してください。")
+        try:
+            tab_id = _read_body_id(request, "tabId")
+        except InvalidQueryParam as error:
+            return _bad_request(str(error))
         results = fetch_active_accounts(
             build_gateway(),
             force=force,
@@ -310,22 +321,61 @@ class PostVideoView(APIView):
     def get(self, request: Request, pk: int, media_id: str) -> HttpResponse:
         """投稿（またはその子メディア）の動画を CDN から中継する。Range はそのまま CDN に渡す。"""
         post = get_object_or_404(Post, pk=pk)
-        url = post.video_source_url(media_id)
-        if not url:
-            raise Http404
+        return _relay_video(request, post.video_source_url(media_id))
+
+
+def _relay_video(request: Request, url: str) -> HttpResponse:
+    """DB に取得済みの動画の URL を CDN から中継する。空文字なら 404 にする。"""
+    if not url:
+        raise Http404
+    try:
+        stream = build_video_streamer().open(url, request.headers.get("Range"))
+    except VideoStreamError:
+        return Response(
+            {"detail": "動画を取得できませんでした。取得し直すか、Instagram で見てください。"},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+    response = StreamingHttpResponse(stream.body, status=stream.status)
+    for name, value in stream.headers.items():
+        response[name] = value
+    # 同じオリジンから返すため、直接開いてもスクリプトが動かないようにする。
+    response["Content-Security-Policy"] = "default-src 'none'; media-src 'self'; sandbox"
+    return response
+
+
+class StoryListView(APIView):
+    def get(self, request: Request) -> Response:
+        """公開中のストーリーを、アカウントごとに古い順で返す。0 件のアカウントは含めない。"""
         try:
-            stream = build_video_streamer().open(url, request.headers.get("Range"))
-        except VideoStreamError:
-            return Response(
-                {"detail": "動画を取得できませんでした。取得し直すか、Instagram で見てください。"},
-                status=status.HTTP_502_BAD_GATEWAY,
-            )
-        response = StreamingHttpResponse(stream.body, status=stream.status)
-        for name, value in stream.headers.items():
-            response[name] = value
-        # 同じオリジンから返すため、直接開いてもスクリプトが動かないようにする。
-        response["Content-Security-Policy"] = "default-src 'none'; media-src 'self'; sandbox"
-        return response
+            tab_id = _read_id_param(request, "tab")
+            account_id = _read_id_param(request, "account")
+        except InvalidQueryParam as error:
+            return _bad_request(str(error))
+        accounts = accounts_with_stories(tab_id=tab_id, account_id=account_id)
+        return Response([serialize_story_account(account) for account in accounts])
+
+
+class StoryFetchView(APIView):
+    def post(self, request: Request) -> Response:
+        """ストーリーを取得する。範囲の指定が無ければ、取得を止めていない全アカウントを対象にする。"""
+        try:
+            tab_id = _read_body_id(request, "tabId")
+            account_id = _read_body_id(request, "accountId")
+        except InvalidQueryParam as error:
+            return _bad_request(str(error))
+        results = fetch_stories(
+            build_gateway(),
+            min_interval=timedelta(minutes=settings.IG_MIN_FETCH_INTERVAL_MINUTES),
+            tab_id=tab_id,
+            account_id=account_id,
+        )
+        return Response({"results": [serialize_story_fetch_result(result) for result in results]})
+
+
+class StoryVideoView(APIView):
+    def get(self, request: Request, pk: int) -> HttpResponse:
+        """動画のストーリーを CDN から中継する。"""
+        return _relay_video(request, get_object_or_404(Story, pk=pk).video_source_url())
 
 
 class ExtractionRunView(APIView):

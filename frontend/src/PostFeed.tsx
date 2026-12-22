@@ -3,10 +3,16 @@ import { countNewPosts, isNewPost } from './newPosts'
 import PostCard from './PostCard'
 import type { Post } from './postsDto'
 import SearchBox, { SearchSummary } from './SearchBox'
+import type { SeenStories } from './stories'
+import type { Story, StoryAccount } from './storiesDto'
+import StoryRow from './StoryRow'
 
 type Props = {
   posts: Post[]
   accounts: Account[]
+  /** 表示中のタブの、公開中のストーリーがあるアカウント。 */
+  storyAccounts: StoryAccount[]
+  seenStories: SeenStories
   selectedAccountId: number | null
   newSince: string | null
   loading: boolean
@@ -20,6 +26,7 @@ type Props = {
   onLoadMore: () => void
   onSave: (post: Post) => Promise<void>
   onUnsave: (post: Post) => Promise<void>
+  onStorySeen: (story: Story) => void
 }
 
 export default function PostFeed(props: Props) {
@@ -60,6 +67,18 @@ export default function PostFeed(props: Props) {
           </select>
         </label>
       </div>
+
+      {/* 検索中は、探しものの邪魔にならないように出さない。 */}
+      {props.query === '' && (
+        <StoryRow
+          accounts={props.storyAccounts.filter(
+            (account) =>
+              props.selectedAccountId === null || account.accountId === props.selectedAccountId,
+          )}
+          seen={props.seenStories}
+          onSeen={props.onStorySeen}
+        />
+      )}
 
       <div className="mb-4 space-y-2">
         <SearchBox key={props.query} query={props.query} onSearch={props.onSearch} />

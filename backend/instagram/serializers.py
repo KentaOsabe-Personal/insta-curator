@@ -2,9 +2,10 @@ from django.urls import reverse
 from rest_framework import serializers
 
 from .gateway import TokenStatus
-from .models import CaptionExtraction, Post, SavedPost, Tab, TrackedAccount
+from .models import CaptionExtraction, Post, SavedPost, Story, Tab, TrackedAccount
 from .saved_posts import COVER_IMAGE_NAME, child_image_name
 from .services import AccountLookup, FetchResult
+from .stories import StoryFetchResult
 from .usernames import InvalidUsernameError, normalize_username
 
 
@@ -349,6 +350,40 @@ def serialize_fetch_result(result: FetchResult) -> dict:
         "status": result.status,
         "newPosts": result.new_posts,
         "error": result.error,
+    }
+
+
+def serialize_story_account(account: TrackedAccount) -> dict:
+    """ストーリーがあるアカウント 1 件。accounts_with_stories で読み込んだものを渡す。"""
+    return {
+        "accountId": account.id,
+        "username": account.username,
+        "profilePictureUrl": account.profile_picture_url,
+        "stories": [_serialize_story(story) for story in account.stories.all()],
+    }
+
+
+def _serialize_story(story: Story) -> dict:
+    return {
+        "id": story.id,
+        "mediaId": story.media_id,
+        "caption": story.caption,
+        "permalink": story.permalink,
+        "mediaType": story.media_type,
+        "mediaUrl": story.media_url,
+        "thumbnailUrl": story.thumbnail_url,
+        "videoUrl": (
+            reverse("story-video", kwargs={"pk": story.pk}) if story.video_source_url() else ""
+        ),
+        "postedAt": serializers.DateTimeField().to_representation(story.posted_at),
+    }
+
+
+def serialize_story_fetch_result(result: StoryFetchResult) -> dict:
+    return {
+        "accountId": result.account_id,
+        "username": result.username,
+        "status": result.status,
     }
 
 

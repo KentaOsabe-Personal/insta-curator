@@ -37,6 +37,19 @@ class FetchedMedia:
 
 
 @dataclass(frozen=True)
+class FetchedStory:
+    """公開中のストーリー 1 件。caption と URL は、無ければ空文字。"""
+
+    media_id: str
+    caption: str
+    permalink: str
+    media_type: str
+    media_url: str
+    thumbnail_url: str
+    posted_at: datetime
+
+
+@dataclass(frozen=True)
 class FetchedProfile:
     username: str
     display_name: str
@@ -82,6 +95,10 @@ class InstagramGateway(Protocol):
         """
         ...
 
+    def fetch_stories(self, username: str) -> tuple[FetchedStory, ...]:
+        """公開中のストーリーをすべて取得する。1 件も無ければ空。並び順は決まっていない。"""
+        ...
+
     def fetch_token_status(self) -> TokenStatus | None:
         """トークンの状態を返す。トークンを使わないゲートウェイは None を返す。"""
         ...
@@ -90,6 +107,9 @@ class InstagramGateway(Protocol):
 _RATE_LIMIT_CODES = {4, 17, 32, 613, 80002}
 _TOKEN_ERROR_CODE = 190
 _NOT_FOUND_SUBCODE = 2207013
+# ストーリーの応答はページに分かれる。取り残すと公開中のものを手元から消してしまうので、
+# 1 回で全件を受け取れるように、多めの件数を指定する。
+_STORIES_LIMIT = 100
 
 
 class GraphApiGateway:
@@ -125,15 +145,31 @@ class GraphApiGateway:
             "{username,name,profile_picture_url,followers_count,media_count,"
             f"media.limit({media_limit}){{{media_fields}}}}}"
         )
+        return _parse_profile(self._discover(username, fields), username)
+
+    def fetch_stories(self, username: str) -> tuple[FetchedStory, ...]:
+        # 投稿と 1 回にまとめず、別の呼び出しで取る。理由は 2 つ。
+        # - Business Discovery でストーリーを取れることは公式資料に書かれておらず、予告なく塞がれうる
+        #   （2026-12-22 に Graph API v27.0 で取れることを確かめた）。
+        # - 使えない項目が 1 つでも混ざると応答全体がエラーになる。まとめると、ストーリーが塞がれたときに
+        #   投稿も取れなくなる。
+        fields = (
+            f"business_discovery.username({username})"
+            f"{{username,stories.limit({_STORIES_LIMIT})"
+            "{id,caption,permalink,media_type,media_url,thumbnail_url,timestamp}}"
+        )
+        return _parse_stories(self._discover(username, fields))
+
+    def _discover(self, username: str, fields: str) -> dict:
+        """Business Discovery を呼び、応答の business_discovery を返す。"""
         response = self._get(self._endpoint, {"fields": fields})
         payload = _json_or_empty(response)
         if response.status_code != 200 or "error" in payload:
             raise _translate_error(payload, username)
-
         discovery = payload.get("business_discovery")
         if not isinstance(discovery, dict):
             raise InstagramGatewayError("Instagram API の応答を解釈できませんでした。")
-        return _parse_profile(discovery, username)
+        return discovery
 
     def fetch_token_status(self) -> TokenStatus:
         response = self._get(f"{self._api_base}/debug_token", {"input_token": self._access_token})
@@ -246,6 +282,29 @@ def _parse_children(value: object) -> tuple[FetchedChild, ...]:
     )
 
 
+def _parse_stories(discovery: dict) -> tuple[FetchedStory, ...]:
+    # 公開中のストーリーが無いときは、項目ごと応答から消える。
+    if "stories" not in discovery:
+        return ()
+    stories = discovery["stories"]
+    # 子メディアと違い、壊れた応答を空として扱わない。空は「手元のストーリーを全部消す」を意味する。
+    if not isinstance(stories, dict) or not isinstance(stories.get("data"), list):
+        raise InstagramGatewayError("Instagram API の応答を解釈できませんでした。")
+    return tuple(
+        FetchedStory(
+            media_id=str(item["id"]),
+            caption=str(item.get("caption") or ""),
+            permalink=str(item.get("permalink") or ""),
+            media_type=str(item.get("media_type") or ""),
+            media_url=str(item.get("media_url") or ""),
+            thumbnail_url=str(item.get("thumbnail_url") or ""),
+            posted_at=_parse_timestamp(item.get("timestamp")),
+        )
+        for item in stories["data"]
+        if isinstance(item, dict) and item.get("id")
+    )
+
+
 def _parse_timestamp(value: object) -> datetime:
     if isinstance(value, str):
         try:
@@ -279,11 +338,7 @@ class FakeGateway:
     def fetch_profile(
         self, username: str, media_limit: int, *, include_children: bool
     ) -> FetchedProfile:
-        if username.startswith("missing"):
-            raise AccountNotFoundError(
-                f"@{username} が見つかりません。"
-                "ビジネス／クリエイターアカウントではない可能性があります。"
-            )
+        self._require_existing(username)
         now = timezone.now().replace(minute=0, second=0, microsecond=0)
         offset = sum(ord(char) for char in username) % len(self._SAMPLES)
         media = tuple(
@@ -299,8 +354,39 @@ class FakeGateway:
             media=media,
         )
 
+    def fetch_stories(self, username: str) -> tuple[FetchedStory, ...]:
+        """ユーザー名によって、3 件（真ん中は開けない動画）、1 件、0 件のどれかになる。"""
+        self._require_existing(username)
+        now = timezone.now().replace(minute=0, second=0, microsecond=0)
+        offset = sum(ord(char) for char in username)
+        kinds = (("IMAGE", "VIDEO", "IMAGE"), ("IMAGE",), ())[offset % 3]
+        return tuple(
+            FetchedStory(
+                media_id=f"fake_{username}_story_{number}",
+                caption="本日のおすすめです🍶 18時から開けています。" if number == 1 else "",
+                permalink=f"https://www.instagram.com/{username}/",
+                media_type=media_type,
+                media_url=(
+                    _numbered_svg(number, height=711, fill="#a5d8ff")
+                    if media_type == "IMAGE"
+                    else ""
+                ),
+                thumbnail_url="",
+                posted_at=now - timedelta(hours=offset % 5 + (len(kinds) - number) * 4),
+            )
+            for number, media_type in enumerate(kinds, start=1)
+        )
+
     def fetch_token_status(self) -> None:
         return None
+
+    @staticmethod
+    def _require_existing(username: str) -> None:
+        if username.startswith("missing"):
+            raise AccountNotFoundError(
+                f"@{username} が見つかりません。"
+                "ビジネス／クリエイターアカウントではない可能性があります。"
+            )
 
     def _media(
         self, username: str, index: int, offset: int, now: datetime, *, include_children: bool
@@ -335,11 +421,11 @@ class FakeGateway:
         )
 
 
-def _numbered_svg(number: int) -> str:
+def _numbered_svg(number: int, *, height: int = 400, fill: str = "#ffd8a8") -> str:
     svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">'
-        '<rect width="400" height="400" fill="#ffd8a8"/>'
-        '<text x="200" y="200" font-size="160" font-family="sans-serif" font-weight="bold" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 {height}">'
+        f'<rect width="400" height="{height}" fill="{fill}"/>'
+        f'<text x="200" y="{height // 2}" font-size="160" font-family="sans-serif" font-weight="bold" '
         f'fill="#d9480f" text-anchor="middle" dominant-baseline="central">{number}</text>'
         "</svg>"
     )
