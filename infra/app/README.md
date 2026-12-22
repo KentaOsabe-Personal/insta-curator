@@ -478,6 +478,8 @@ aws ecs describe-services --cluster insta-curator --services insta-curator-backe
 
 `main` に入ると、`.github/workflows/deploy.yml` がバックエンドのイメージを ECR に push し（タグは `latest` とコミットの SHA）、フロントのビルドを S3 に置いて CloudFront のキャッシュを消す。起動中なら、ECS のサービスのタスクを入れ替えて新しいイメージを使わせる（止めているときは、次に起動したタスクが使う）。ログには結果だけを出し、バケット名やアカウント ID は出さない。
 
+デプロイするのは、最後に成功したデプロイから変わった側だけ（`backend/` か `frontend/`）。どちらも変わったときは、バックエンド → フロントエンドの順にする。そのため、コミットの SHA のタグが付いたイメージは、バックエンドをデプロイしたコミットの分だけある。`deploy.yml` を変えたときは、どちらもデプロイする。
+
 デプロイは ECS のクラスター（`insta-curator`）があることを前提にする。無いと、サービスを探すところで失敗する。クラスターは、上の「起動と停止」の最初の起動で作る。
 
 ### 最初の一度だけ
@@ -504,7 +506,7 @@ aws ecs describe-services --cluster insta-curator --services insta-curator-backe
    gh secret set CLOUDFRONT_DISTRIBUTION_ID --body "$(terraform output -raw cloudfront_distribution_id)"
    ```
 
-3. PR を `main` にマージする。ワークフローの結果は、Actions のタブか次のコマンドで見る（どちらのジョブも ✓ になれば成功）
+3. PR を `main` にマージする。ワークフローの結果は、Actions のタブか次のコマンドで見る（`backend` と `frontend` のジョブが ✓ になれば成功。最初はどちらもデプロイする）
 
    ```bash
    gh run watch "$(gh run list --workflow deploy.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
@@ -520,7 +522,7 @@ aws ecs describe-services --cluster insta-curator --services insta-curator-backe
 
 ### やり直すとき
 
-`main` のコードのまま、もう一度デプロイする。
+`main` のコードのまま、もう一度デプロイする。変更の有無によらず、どちらもデプロイする。
 
 ```bash
 gh workflow run deploy.yml --ref main
