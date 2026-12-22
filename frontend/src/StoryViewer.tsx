@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Ref } from 'react'
 import Avatar from './Avatar'
 import { formatRelativeTime } from './formatters'
 import { previewImageUrl } from './postsDto'
@@ -21,7 +20,6 @@ const CONTROL_CLASS =
 /** ストーリーを 1 件ずつ、画面いっぱいに見せるダイアログ。自動では次へ送らない。 */
 export default function StoryViewer({ playback, onMove, onClose, onSeen }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null)
-  const nextRef = useRef<HTMLButtonElement>(null)
   // 夜に急に鳴らないように、開くたびに音を消して始める。オンにしたら、閉じるまで次の動画にも引き継ぐ。
   const [muted, setMuted] = useState(true)
   const { account, story } = currentStory(playback)
@@ -30,7 +28,9 @@ export default function StoryViewer({ playback, onMove, onClose, onSeen }: Props
     const dialog = dialogRef.current
     if (dialog && !dialog.open) {
       dialog.showModal()
-      nextRef.current?.focus()
+      // ボタンにフォーカスを移すと、iOS Safari ではタップで開いてもフォーカスの枠が出る。
+      // 枠を出さないダイアログ自身に移す（矢印キーは window で受けるので、そのまま効く）。
+      dialog.focus()
     }
     // 後ろの一覧がスクロールして、閉じたときに位置が変わらないようにする。
     const root = document.documentElement
@@ -77,12 +77,13 @@ export default function StoryViewer({ playback, onMove, onClose, onSeen }: Props
   return (
     <dialog
       ref={dialogRef}
+      tabIndex={-1}
       aria-label={`@${account.username} のストーリー`}
       onCancel={(event) => {
         event.preventDefault()
         onClose()
       }}
-      className="m-0 h-dvh max-h-none w-full max-w-none flex-col bg-black p-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-white open:flex"
+      className="m-0 h-dvh max-h-none w-full max-w-none flex-col bg-black p-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-white outline-none open:flex"
     >
       <div className="mx-auto flex w-full max-w-xl shrink-0 items-center gap-3 px-3 py-2">
         <Avatar username={account.username} profilePictureUrl={account.profilePictureUrl} />
@@ -120,7 +121,7 @@ export default function StoryViewer({ playback, onMove, onClose, onSeen }: Props
           muted={muted}
         />
         <TapZone side="left" label="前のストーリー" onClick={goPrevious} />
-        <TapZone side="right" label="次のストーリー" onClick={goNext} ref={nextRef} />
+        <TapZone side="right" label="次のストーリー" onClick={goNext} />
       </div>
 
       <div className="mx-auto w-full max-w-xl shrink-0 space-y-2 px-3 py-2 text-sm">
@@ -168,16 +169,13 @@ function TapZone({
   side,
   label,
   onClick,
-  ref,
 }: {
   side: 'left' | 'right'
   label: string
   onClick: () => void
-  ref?: Ref<HTMLButtonElement>
 }) {
   return (
     <button
-      ref={ref}
       type="button"
       onClick={onClick}
       aria-label={label}
