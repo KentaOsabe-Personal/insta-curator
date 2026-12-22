@@ -14,6 +14,8 @@ type Props = {
 /** 見る画面を開いている間の状態。列の並びと輪の色も、開いたときのまま変えない。 */
 type Viewing = {
   openedAccountId: number
+  /** 開いたとき、アイコンにフォーカスの枠が見えていたか（キーボードで開いたか）。 */
+  openedWithFocusRing: boolean
   row: StoryAccount[]
   seen: SeenStories
   playback: StoryPlayback
@@ -23,7 +25,7 @@ type Viewing = {
 export default function StoryRow({ accounts, seen, onSeen }: Props) {
   const [viewing, setViewing] = useState<Viewing | null>(null)
   const buttonsRef = useRef(new Map<number, HTMLButtonElement>())
-  const returnFocusToRef = useRef<number | null>(null)
+  const returnFocusToRef = useRef<{ accountId: number; focusVisible: boolean } | null>(null)
   // 描き直して、いまの時刻で 24 時間を過ぎたストーリーを除く。
   const [, dropExpired] = useReducer((count: number) => count + 1, 0)
 
@@ -37,14 +39,16 @@ export default function StoryRow({ accounts, seen, onSeen }: Props) {
   const rowSeen = viewing?.seen ?? seen
 
   // 閉じると列が並べ替わるので、並べ替えたあとで、開いたアイコンにフォーカスを戻す。
+  // 枠を出すかをブラウザに任せると、iOS Safari ではタップで開いて閉じても枠が出るので、開いたときに合わせる。
   useEffect(() => {
     if (viewing === null && returnFocusToRef.current !== null) {
-      buttonsRef.current.get(returnFocusToRef.current)?.focus({ preventScroll: true })
+      const { accountId, focusVisible } = returnFocusToRef.current
+      buttonsRef.current.get(accountId)?.focus({ preventScroll: true, focusVisible })
       returnFocusToRef.current = null
     }
   }, [viewing])
 
-  const open = (accountId: number) => {
+  const open = (accountId: number, openedWithFocusRing: boolean) => {
     // 列を描いたあとに期限が切れたものを見せないように、押した時点で並べ直す。
     const currentRow = orderStoryAccounts(accounts, seen)
     const playback = openStories(currentRow, accountId, seen)
@@ -56,11 +60,20 @@ export default function StoryRow({ accounts, seen, onSeen }: Props) {
     document.querySelectorAll('video').forEach((video) => {
       video.pause()
     })
-    setViewing({ openedAccountId: accountId, row: currentRow, seen, playback })
+    setViewing({
+      openedAccountId: accountId,
+      openedWithFocusRing,
+      row: currentRow,
+      seen,
+      playback,
+    })
   }
 
   const close = () => {
-    returnFocusToRef.current = viewing?.openedAccountId ?? null
+    returnFocusToRef.current = viewing && {
+      accountId: viewing.openedAccountId,
+      focusVisible: viewing.openedWithFocusRing,
+    }
     setViewing(null)
   }
 
@@ -88,7 +101,9 @@ export default function StoryRow({ accounts, seen, onSeen }: Props) {
                   }
                 }}
                 type="button"
-                onClick={() => open(account.accountId)}
+                onClick={(event) =>
+                  open(account.accountId, event.currentTarget.matches(':focus-visible'))
+                }
                 aria-label={`@${account.username} のストーリー（${unseen ? '未読あり' : 'すべて既読'}）`}
                 className="flex w-18 flex-col items-center gap-1 rounded-lg p-1 focus-visible:outline-2 focus-visible:outline-accent"
               >
