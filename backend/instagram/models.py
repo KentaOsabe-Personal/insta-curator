@@ -31,6 +31,8 @@ class TrackedAccount(models.Model):
 
     last_fetched_at = models.DateTimeField(null=True, blank=True)
     last_fetch_error = models.CharField(max_length=500, blank=True)
+    # ストーリーの取得に最後に成功した時刻。失敗が投稿の側の表示に出ないように、投稿とは分けて持つ。
+    last_stories_fetched_at = models.DateTimeField(null=True, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -73,6 +75,31 @@ class Post(models.Model):
             if child.get("media_id") == media_id and child.get("media_type") == "VIDEO":
                 return child.get("media_url") or ""
         return ""
+
+
+class Story(models.Model):
+    """取得済みのストーリー。公開から 24 時間で消えるため、投稿とは別のテーブルに置く。"""
+
+    account = models.ForeignKey(TrackedAccount, on_delete=models.CASCADE, related_name="stories")
+    media_id = models.CharField(max_length=64)
+    caption = models.TextField(blank=True)
+    permalink = models.TextField(blank=True)
+    media_type = models.CharField(max_length=32, blank=True)
+    media_url = models.TextField(blank=True)
+    thumbnail_url = models.TextField(blank=True)
+    posted_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["account", "media_id"], name="unique_story_media")
+        ]
+
+    def __str__(self) -> str:
+        return f"story:{self.account_id}:{self.media_id}"
+
+    def video_source_url(self) -> str:
+        """動画の URL。動画でない・URL がなければ空文字。"""
+        return self.media_url if self.media_type == "VIDEO" else ""
 
 
 class SavedPost(models.Model):

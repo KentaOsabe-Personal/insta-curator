@@ -122,7 +122,18 @@ def fetch_account(
         account.media_count = profile.media_count
         account.last_fetched_at = now
         account.last_fetch_error = ""
-        account.save()
+        # ほかの項目は書かない。待つ間に進んだストーリーの取得の時刻などを、読み込んだときの値に戻さないため。
+        account.save(
+            update_fields=[
+                "display_name",
+                "profile_picture_url",
+                "followers_count",
+                "media_count",
+                "last_fetched_at",
+                "last_fetch_error",
+                "updated_at",
+            ]
+        )
 
     new_posts = sum(1 for media in profile.media if media.media_id not in existing_ids)
     return FetchResult(account.id, account.username, "ok", new_posts=new_posts)
