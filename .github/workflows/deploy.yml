@@ -1,6 +1,8 @@
 name: Deploy
 
 # main に入ったら、バックエンドのイメージを ECR に、フロントのビルドを S3 に反映する。
+# 変わった側だけをデプロイし、どちらも変わったときはバックエンド → フロントエンドの順にする
+# （新しい画面が、まだ無い API を呼ばないように）。バックエンドが失敗したら、フロントエンドもデプロイしない。
 # 起動中なら ECS のサービスのタスクを入れ替えて、新しいイメージを使わせる。止めているときは、次に起動したタスクが latest を使う。
 #
 # このリポジトリは public なので、Actions のログは誰でも読める。
@@ -9,7 +11,8 @@ name: Deploy
 on:
   push:
     branches: [main]
-  # 最初のデプロイと、やり直しのため。信頼ポリシーで main からしか AWS に入れない
+  # 最初のデプロイと、やり直しのため。変更の有無によらず、どちらもデプロイする。
+  # 信頼ポリシーで main からしか AWS に入れない
   workflow_dispatch:
 
 permissions:
@@ -25,7 +28,51 @@ env:
   AWS_REGION: ap-northeast-1
 
 jobs:
+  # どちらをデプロイするかを決める。文書や infra/ だけの変更なら、どちらもデプロイしない。
+  # このファイルが変わったときは、新しい手順を確かめるため、どちらもデプロイする。
+  #
+  # 直前の push ではなく、最後に成功したデプロイのコミットと比べる。失敗した実行や、順番待ちで新しい実行に
+  # 取り消された実行（concurrency で待てるのは 1 つだけ）の変更を、次の実行で拾うため。
+  # 古い実行をやり直して前の状態に戻したあとも正しく比べられるように、作った順ではなく始めた順で最後のものを使う
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      backend: ${{ steps.diff.outputs.backend }}
+      frontend: ${{ steps.diff.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 最後に成功したデプロイのコミットまで要るので、履歴をすべて取る
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect changes since the last successful deploy
+        id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=""
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
+            base="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success" \
+              --jq '.workflow_runs | max_by(.run_started_at) | .head_sha // empty')"
+          fi
+          echo "比べる元：${base:-なし（どちらもデプロイする）}"
+          for side in backend frontend; do
+            # 比べる元が履歴に無いときは git diff がエラーになり、デプロイする側に倒れる
+            if [ -n "$base" ] && git diff --quiet "$base" "$GITHUB_SHA" -- "$side" .github/workflows/deploy.yml; then
+              echo "${side}：変更がないので、デプロイしない"
+              echo "${side}=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "${side}：デプロイする"
+              echo "${side}=true" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
   backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     # ARM（Graviton）のイメージを、エミュレーションなしでビルドする
     runs-on: ubuntu-24.04-arm
     env:
@@ -49,6 +96,7 @@ jobs:
         uses: aws-actions/amazon-ecr-login@v2
       - uses: docker/setup-buildx-action@v4
       # latest はタスク定義（infra/app/ecs.tf）が使う。コミットの SHA のタグは、前のイメージに戻すときのため
+      # （バックエンドをデプロイしたコミットの分だけある）
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
@@ -83,6 +131,11 @@ jobs:
           echo "ECS のサービスが新しいイメージで動いている"
 
   frontend:
+    needs: [changes, backend]
+    # !cancelled() が無いと、バックエンドを飛ばしたときに、こちらも飛ばされる
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.frontend == 'true'
+      && (needs.backend.result == 'success' || needs.backend.result == 'skipped') }}
     runs-on: ubuntu-latest
     defaults:
       run:
