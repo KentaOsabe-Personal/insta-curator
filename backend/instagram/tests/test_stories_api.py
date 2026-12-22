@@ -271,7 +271,7 @@ class StoryFetchTests(StoriesApiTestCase):
 
     # テストケース: 1 件目のアカウントだけ失敗する
     # 期待値: 残りは取得でき、失敗したアカウントは前のストーリーが残り、30 分を待たずに取り直せる。
-    #         ログに URL とトークンを書かない
+    #         失敗したアカウントはログで分かる
     def test_failure_keeps_previous_stories(self):
         self.gateway.stories["bistro"] = [_story("b1", self._ago(hours=1))]
         self._fetch({"accountId": self.bistro.id})

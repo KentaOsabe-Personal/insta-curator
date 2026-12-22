@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useReducer, useRef, useState } from 'react'
 import Avatar from './Avatar'
 import { hasUnseenStory, openStories, orderStoryAccounts } from './stories'
 import type { SeenStories, StoryPlayback } from './stories'
@@ -24,6 +24,14 @@ export default function StoryRow({ accounts, seen, onSeen }: Props) {
   const [viewing, setViewing] = useState<Viewing | null>(null)
   const buttonsRef = useRef(new Map<number, HTMLButtonElement>())
   const returnFocusToRef = useRef<number | null>(null)
+  // 描き直して、いまの時刻で 24 時間を過ぎたストーリーを除く。
+  const [, dropExpired] = useReducer((count: number) => count + 1, 0)
+
+  // 開いたまま離れていた画面に戻ったとき（スマホで翌日に開いたときなど）、期限切れのアイコンを残さない。
+  useEffect(() => {
+    document.addEventListener('visibilitychange', dropExpired)
+    return () => document.removeEventListener('visibilitychange', dropExpired)
+  }, [])
 
   const row = viewing?.row ?? orderStoryAccounts(accounts, seen)
   const rowSeen = viewing?.seen ?? seen
@@ -37,15 +45,18 @@ export default function StoryRow({ accounts, seen, onSeen }: Props) {
   }, [viewing])
 
   const open = (accountId: number) => {
-    const playback = openStories(row, accountId, seen)
+    // 列を描いたあとに期限が切れたものを見せないように、押した時点で並べ直す。
+    const currentRow = orderStoryAccounts(accounts, seen)
+    const playback = openStories(currentRow, accountId, seen)
     if (playback === null) {
+      dropExpired()
       return
     }
     // 同時に鳴るのを 1 本にするため、カードで再生中の動画を止める。
     document.querySelectorAll('video').forEach((video) => {
       video.pause()
     })
-    setViewing({ openedAccountId: accountId, row, seen, playback })
+    setViewing({ openedAccountId: accountId, row: currentRow, seen, playback })
   }
 
   const close = () => {

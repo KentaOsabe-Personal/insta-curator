@@ -40,7 +40,7 @@ _MAX_POST_LIMIT = 200
 _MAX_QUERY_LENGTH = 100
 
 
-class InvalidQueryParam(ValueError):
+class InvalidParam(ValueError):
     pass
 
 
@@ -49,14 +49,14 @@ def _read_id_param(request: Request, name: str) -> int | None:
     if not value:
         return None
     if not value.isdigit():
-        raise InvalidQueryParam(f"{name} は数値で指定してください。")
+        raise InvalidParam(f"{name} は数値で指定してください。")
     return int(value)
 
 
 def _read_body_id(request: Request, name: str) -> int | None:
     value = request.data.get(name)
     if value is not None and (not isinstance(value, int) or isinstance(value, bool)):
-        raise InvalidQueryParam(f"{name} は数値で指定してください。")
+        raise InvalidParam(f"{name} は数値で指定してください。")
     return value
 
 
@@ -166,7 +166,7 @@ class AccountListCreateView(generics.ListAPIView):
     def list(self, request: Request, *args, **kwargs) -> Response:
         try:
             tab_id = _read_id_param(request, "tab")
-        except InvalidQueryParam as error:
+        except InvalidParam as error:
             return _bad_request(str(error))
         accounts = _accounts_queryset()
         if tab_id is not None:
@@ -252,7 +252,7 @@ class FetchAllView(APIView):
         force = request.data.get("force") is True
         try:
             tab_id = _read_body_id(request, "tabId")
-        except InvalidQueryParam as error:
+        except InvalidParam as error:
             return _bad_request(str(error))
         results = fetch_active_accounts(
             build_gateway(),
@@ -274,7 +274,7 @@ class PostListView(APIView):
         try:
             tab_id = _read_id_param(request, "tab")
             account_id = _read_id_param(request, "account")
-        except InvalidQueryParam as error:
+        except InvalidParam as error:
             return _bad_request(str(error))
         if tab_id is not None:
             posts = posts.filter(account__tabs=tab_id)
@@ -289,7 +289,7 @@ class PostListView(APIView):
         if before:
             try:
                 posted_at, post_id = _decode_cursor(before)
-            except InvalidQueryParam as error:
+            except InvalidParam as error:
                 return _bad_request(str(error))
             posts = posts.filter(
                 Q(posted_at__lt=posted_at) | Q(posted_at=posted_at, id__lt=post_id)
@@ -349,7 +349,7 @@ class StoryListView(APIView):
         try:
             tab_id = _read_id_param(request, "tab")
             account_id = _read_id_param(request, "account")
-        except InvalidQueryParam as error:
+        except InvalidParam as error:
             return _bad_request(str(error))
         accounts = accounts_with_stories(tab_id=tab_id, account_id=account_id)
         return Response([serialize_story_account(account) for account in accounts])
@@ -361,7 +361,7 @@ class StoryFetchView(APIView):
         try:
             tab_id = _read_body_id(request, "tabId")
             account_id = _read_body_id(request, "accountId")
-        except InvalidQueryParam as error:
+        except InvalidParam as error:
             return _bad_request(str(error))
         results = fetch_stories(
             build_gateway(),
@@ -407,7 +407,7 @@ class SavedListCreateView(APIView):
         """保存の一覧。保存した順（新しい順）で、ページ分けはしない。タブ・状態・検索語で絞り込める。"""
         try:
             tab_id = _read_id_param(request, "tab")
-        except InvalidQueryParam as error:
+        except InvalidParam as error:
             return _bad_request(str(error))
         saved_posts = _saved_queryset()
         if tab_id is not None:
@@ -502,5 +502,5 @@ def _decode_cursor(value: str) -> tuple[datetime, int]:
     except ValueError:
         posted_at = None
     if posted_at is None or posted_at.tzinfo is None or not post_id_text.isdigit():
-        raise InvalidQueryParam("before の形式が不正です。一覧を読み込み直してください。")
+        raise InvalidParam("before の形式が不正です。一覧を読み込み直してください。")
     return posted_at, int(post_id_text)

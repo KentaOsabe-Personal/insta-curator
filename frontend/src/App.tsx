@@ -25,6 +25,7 @@ import { toSavedMark } from './savedPosts'
 import { pickInitialTabId, runStartup } from './startup'
 import { describeTokenWarning, getStatus } from './statusApi'
 import type { AppStatus } from './statusApi'
+import type { StoryFetchTarget } from './storiesApi'
 import TabBar from './TabBar'
 import { orderTabs } from './tabOrder'
 import {
@@ -191,7 +192,7 @@ export default function App() {
   }, [])
 
   const runFetch = useCallback(
-    async (trigger: FetchTrigger, target: { accountId?: number; tabId?: number } = {}) => {
+    async (trigger: FetchTrigger, target: StoryFetchTarget = {}) => {
       if (fetchRunningRef.current) {
         return
       }

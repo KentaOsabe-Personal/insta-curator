@@ -17,6 +17,8 @@ export function useStories(tabId: number | null, postsVersion: number) {
   const [loaded, setLoaded] = useState<LoadedStories | null>(null)
   const [fetchedVersion, setFetchedVersion] = useState(0)
   const [seen, setSeen] = useState<SeenStories>(() => loadSeenStories())
+  // markSeen を作り直さずに、続けて見たときも最新の記録に足すため、state とは別にも持つ。
+  const seenRef = useRef(seen)
   const lastFetchRef = useRef<Promise<void>>(Promise.resolve())
 
   useEffect(() => {
@@ -51,7 +53,8 @@ export function useStories(tabId: number | null, postsVersion: number) {
   }, [])
 
   const markSeen = useCallback((story: Story) => {
-    setSeen((current) => markStorySeen(current, story))
+    seenRef.current = markStorySeen(seenRef.current, story)
+    setSeen(seenRef.current)
   }, [])
 
   return {
