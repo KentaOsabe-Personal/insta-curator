@@ -83,7 +83,7 @@ services:
   # スマホから使うときだけ起動する: docker compose --profile mobile up
   # 認証なしで公開されるため、使い終わったら止める。
   ngrok:
-    image: ngrok/ngrok:3.39.14-alpine@sha256:32778e2ef3e47d07dbc649c47aff1bac9601f6208feeb6aefaf8824f1c502ee0
+    image: ngrok/ngrok:3.39.16-alpine@sha256:b648e36e9c2211c12a3460280e5e8b1d5c0c04b40acdf3bd62cbe864e006b64b
     profiles: ["mobile"]
     command:
       - http
