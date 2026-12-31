@@ -54,6 +54,7 @@
         "no-unsafe-optional-chaining": "error",
         "no-unused-labels": "error",
         "no-unused-private-class-members": "error",
+        // 試験中（nursery）で @oxlint/migrate が飛ばすので、手で足した。更新で動きが変わりうる。
         "no-useless-assignment": "error",
         "no-useless-backreference": "error",
         "no-useless-catch": "error",
@@ -65,7 +66,7 @@
       }
     },
     {
-      // TypeScript のファイルでは、tsc が同じ間違いを見つけるか、下で設定し直している。
+      // typescript-eslint の推奨設定にならい、TypeScript のファイルでは使わない（no-unused-vars だけは下で設定し直す）。
       "files": ["**/*.mjs"],
       "rules": {
         "constructor-super": "error",
@@ -160,6 +161,7 @@
         "typescript/no-require-imports": "error",
         "typescript/no-this-alias": "error",
         "typescript/no-unnecessary-boolean-literal-compare": "error",
+        // 試験中（nursery）で @oxlint/migrate が飛ばすので、手で足した。更新で動きが変わりうる。
         "typescript/no-unnecessary-condition": "error",
         "typescript/no-unnecessary-template-expression": "error",
         "typescript/no-unnecessary-type-arguments": "error",
@@ -190,6 +192,7 @@
         "typescript/prefer-literal-enum-member": "error",
         "typescript/prefer-namespace-keyword": "error",
         "typescript/prefer-nullish-coalescing": "error",
+        // 試験中（nursery）で @oxlint/migrate が飛ばすので、手で足した。更新で動きが変わりうる。
         "typescript/prefer-optional-chain": "error",
         "typescript/prefer-promise-reject-errors": "error",
         "typescript/prefer-reduce-type-parameter": "error",
@@ -217,14 +220,14 @@
         ],
         "typescript/return-await": ["error", "error-handling-correctness-only"],
         "typescript/triple-slash-reference": "error",
+        // vitest/unbound-method は Oxlint にないので、テストでも切らずにこのルールを使う。
+        // テストでは、expect(a.m).toBeDefined() のような書き方も指摘される。
         "typescript/unbound-method": "error",
         "typescript/unified-signatures": "error",
         "typescript/use-unknown-in-catch-callback-variable": "error"
       }
     },
     {
-      // vitest/unbound-method は Oxlint にないので、テストでも typescript/unbound-method を使う。
-      // expect(a.m).toBeDefined() のような、呼び出さないメソッドの参照も指摘される。
       "files": ["test/**/*.{ts,tsx}"],
       "rules": {
         "typescript/require-await": "off"
