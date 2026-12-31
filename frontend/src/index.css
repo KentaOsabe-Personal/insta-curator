@@ -46,12 +46,7 @@ body {
   padding-left: env(safe-area-inset-left);
   background-color: var(--color-surface);
   color: var(--color-ink);
-  font-family:
-    system-ui,
-    -apple-system,
-    'Hiragino Sans',
-    'Noto Sans JP',
-    sans-serif;
+  font-family: system-ui, -apple-system, 'Hiragino Sans', 'Noto Sans JP', sans-serif;
 }
 
 /*
