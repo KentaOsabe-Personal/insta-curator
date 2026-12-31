@@ -58,7 +58,7 @@ export function useStories(tabId: number | null, postsVersion: number) {
   }, [])
 
   return {
-    storyAccounts: loaded !== null && loaded.tabId === tabId ? loaded.accounts : [],
+    storyAccounts: loaded?.tabId === tabId ? loaded.accounts : [],
     seenStories: seen,
     markStorySeen: markSeen,
     refreshStories,
